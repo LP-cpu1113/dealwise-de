@@ -1,0 +1,86 @@
+"""Shared data models passed between Buying Power -> Object Check -> Deal Analysis.
+
+Using pydantic so every downstream module (core, scraping, llm, pages) works
+against one typed contract instead of loose dicts in st.session_state.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+# ── Step 1: Buying Power ───────────────────────────────────────────────────────
+
+class BuyingPowerInputs(BaseModel):
+    net_monthly_salary: float
+    partner_net_salary: float | None = None
+    existing_loan_payments: float = 0.0
+    available_savings: float = 0.0
+    max_monthly_topup: float = 0.0       # 0 / 200 / 500 EUR
+    fixed_rate_term_years: int = 10       # 10 / 15 / 20 / 25 / 30
+    tilgung_rate: float = 0.02            # 1% / 2% / 3%
+
+
+class BuyingPowerResult(BaseModel):
+    max_safe_price: float
+    aggressive_limit: float
+    bank_likely_limit: float
+    recommended_search_min: float
+    recommended_search_max: float
+
+    # Carried forward from BuyingPowerInputs so Step 3 (Deal Analysis) can
+    # reuse the same mortgage assumptions without re-reading Step 1's form.
+    available_savings: float
+    tilgung_rate: float
+    fixed_rate_term_years: int
+
+
+# ── Step 2: Object Check ───────────────────────────────────────────────────────
+
+class ListingData(BaseModel):
+    source_url: str
+    source_site: str                       # "immowelt.de" | "immobilienscout24.de"
+    purchase_price: float | None = None
+    living_area_sqm: float | None = None
+    rooms: float | None = None
+    year_built: int | None = None
+    energy_class: str | None = None
+    location: str | None = None
+    bundesland: str | None = None
+    listed_rent: float | None = None
+    hausgeld: float | None = None
+    was_manually_entered: bool = False
+
+
+class PurchaseCosts(BaseModel):
+    grunderwerbsteuer: float
+    notary_costs: float
+    makler_costs: float
+    total_purchase_costs: float
+
+
+class ObjectCheckResult(BaseModel):
+    listing: ListingData
+    purchase_costs: PurchaseCosts
+    verdict: str                             # "possible" | "borderline" | "too_expensive"
+
+
+# ── Step 3: Deal Analysis ──────────────────────────────────────────────────────
+
+class InvestmentScoreBreakdown(BaseModel):
+    cash_flow_score: float
+    financing_score: float
+    tax_efficiency_score: float
+    risk_score: float
+    deal_quality_score: float
+    total_score: float
+
+
+class DealAnalysisResult(BaseModel):
+    investment_score: InvestmentScoreBreakdown
+    bankability_ltv_tier: int              # 80 / 90 / 100 / 110
+    monthly_cash_flow: float
+    tax_estimate_year1: float
+    equity_after_10_years: float
+    break_even_rent: float
+    refinancing_risk: str                  # "low" | "medium" | "high"

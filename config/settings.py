@@ -1,0 +1,114 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# ── API keys ──────────────────────────────────────────────────────────────────
+ANTHROPIC_API_KEY: str = os.environ["ANTHROPIC_API_KEY"]
+APIFY_API_TOKEN: str = os.getenv("APIFY_API_TOKEN", "")
+
+CLAUDE_MODEL: str = os.getenv("CLAUDE_MODEL", "claude-opus-4-8")
+
+# ── Bank calculation constants ────────────────────────────────────────────────
+MAX_LOAN_MULTIPLIER = 110          # max loan = 110x net monthly income
+AFFORDABILITY_RATIO = 0.35         # monthly payment ≤ 35% of net income
+RENTAL_INCOME_BANK_RECOGNITION = 0.80  # banks count 80% of gross rent
+
+# ── Purchase cost rates (Germany) ────────────────────────────────────────────
+GRUNDERWERBSTEUER_RATES: dict[str, float] = {
+    "Bayern": 0.035,
+    "Berlin": 0.06,
+    "Brandenburg": 0.065,
+    "Baden-Württemberg": 0.05,
+    "Bremen": 0.05,
+    "Hamburg": 0.055,
+    "Hessen": 0.06,
+    "Mecklenburg-Vorpommern": 0.06,
+    "Niedersachsen": 0.05,
+    "NRW": 0.065,
+    "Rheinland-Pfalz": 0.05,
+    "Saarland": 0.065,
+    "Sachsen": 0.035,
+    "Sachsen-Anhalt": 0.05,
+    "Schleswig-Holstein": 0.065,
+    "Thüringen": 0.065,
+    "default": 0.055,
+}
+NOTARY_RATE = 0.015        # ~1.5% of purchase price
+MAKLER_RATE = 0.0357       # 3.57% incl. VAT (buyer share, where applicable)
+
+# ── Mortgage assumptions ──────────────────────────────────────────────────────
+# Placeholder market rates, not live data. Phase 2's bank rate comparison table
+# (phase2/bank_comparison) is meant to replace this with real per-bank rates.
+ASSUMED_INTEREST_RATES: dict[int, float] = {
+    10: 0.032,
+    15: 0.034,
+    20: 0.036,
+    25: 0.0375,
+    30: 0.039,
+}
+SEARCH_RANGE_LOWER_FRACTION = 0.85  # recommended search range = [85% of max safe price, max safe price]
+
+# ── Rent / valuation assumptions ──────────────────────────────────────────────
+# Average asking rent (Kaltmiete) per m², by Bundesland — Q1 2026, Engel & Völkers.
+# Used to estimate market rent from a listing's living area + location when the
+# listing itself states no rent (the common case for "kaufen" listings). This
+# is independent of the purchase price, unlike a yield-of-price shortcut, so it
+# also works as an honest reference value for the deal-quality score.
+AVG_RENT_PER_SQM_BY_BUNDESLAND: dict[str, float] = {
+    "Hamburg": 17.87,
+    "Berlin": 17.86,
+    "Baden-Württemberg": 12.63,
+    "Schleswig-Holstein": 12.16,
+    "Bremen": 11.88,
+    "Hessen": 11.42,
+    "Bayern": 11.23,
+    "Rheinland-Pfalz": 11.23,
+    "Brandenburg": 10.79,
+    "NRW": 10.54,
+    "Niedersachsen": 9.79,
+    "Saarland": 9.55,
+    "Mecklenburg-Vorpommern": 9.27,
+    "Thüringen": 8.25,
+    "Sachsen": 8.00,
+    "Sachsen-Anhalt": 7.54,
+    "default": 12.78,  # national average
+}
+ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also unknown
+
+# ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────
+ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung, €/m²/year
+ASSUMED_MAINTENANCE_MONTHLY_PER_SQM = 1.0   # Instandhaltungsrücklage rule of thumb, €/m²/month
+ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld
+
+# ── Investment score weights ──────────────────────────────────────────────────
+SCORE_WEIGHTS: dict[str, float] = {
+    "cash_flow": 0.30,
+    "financing": 0.25,
+    "tax_efficiency": 0.20,
+    "risk": 0.15,
+    "deal_quality": 0.10,
+}
+
+# ── Investment score tuning constants (kept here, not hardcoded, so the
+# "fully visible to the user" scoring formulas stay inspectable) ─────────────
+CASH_FLOW_SCORE_EUR_PER_POINT = 10.0        # each €10/month of cash flow = 1 point, from a neutral 50
+FINANCING_SCORE_LTV_BASE = 80               # LTV tier at/below this scores 100
+FINANCING_SCORE_PER_LTV_POINT = 2.5         # points lost per 1% of LTV above the base
+TAX_EFFICIENCY_SCORE_EUR_PER_POINT = 50.0   # each €50 of year-1 deductible loss/profit = 1 point, from a neutral 50
+DEAL_QUALITY_SCORE_PER_RATIO_POINT = 200.0  # each 1% listing price is above/below estimated value = 2 points, from a neutral 50
+REFINANCING_RISK_SCORE: dict[str, float] = {"low": 0.2, "medium": 0.5, "high": 0.9}
+
+# ── AfA (depreciation) ───────────────────────────────────────────────────────
+AFA_RATE_POST_1924 = 0.02    # 2% per year for buildings built after 1924
+AFA_RATE_PRE_1925 = 0.025   # 2.5% per year for pre-1925 buildings
+LAND_VALUE_RATIO = 0.20      # assume 20% of purchase price is land (not depreciable)
+
+# ── Listing sources ───────────────────────────────────────────────────────────
+# Immowelt (DataDome) and ImmoScout24 (AWS WAF) both block automated access to
+# their listing detail pages — confirmed by direct testing, not assumption.
+# Kleinanzeigen.de has no bot protection on listing pages, so it's the only
+# auto-scraped source for now. Revisit Immowelt/ImmoScout24 (likely via a paid
+# unblocking service) once the rest of the app is fully functional.
+SUPPORTED_SOURCES = ["kleinanzeigen.de"]
+MANUAL_ONLY_SOURCES = ["immowelt.de", "immobilienscout24.de", "immonet.de"]

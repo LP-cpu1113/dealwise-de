@@ -1,0 +1,267 @@
+"""Step 3 — Deal Analysis.
+
+Computes the Investment Score (0-100, fully transparent), bankability tier,
+monthly cash flow, year-1 tax estimate, 10-year equity projection, break-even
+rent, and refinancing risk indicator.
+
+Score weights and tuning constants live in config/settings.py so the
+breakdown shown to the user always matches the numbers actually used.
+"""
+
+from __future__ import annotations
+
+from config.settings import (
+    AFA_RATE_POST_1924,
+    AFA_RATE_PRE_1925,
+    ASSUMED_GROSS_YIELD,
+    ASSUMED_HAUSGELD_MONTHLY_PER_SQM,
+    ASSUMED_INSURANCE_ANNUAL_PER_SQM,
+    ASSUMED_INTEREST_RATES,
+    ASSUMED_MAINTENANCE_MONTHLY_PER_SQM,
+    CASH_FLOW_SCORE_EUR_PER_POINT,
+    DEAL_QUALITY_SCORE_PER_RATIO_POINT,
+    FINANCING_SCORE_LTV_BASE,
+    FINANCING_SCORE_PER_LTV_POINT,
+    LAND_VALUE_RATIO,
+    REFINANCING_RISK_SCORE,
+    SCORE_WEIGHTS,
+    TAX_EFFICIENCY_SCORE_EUR_PER_POINT,
+)
+from core.models import (
+    BuyingPowerResult,
+    DealAnalysisResult,
+    InvestmentScoreBreakdown,
+    ListingData,
+    ObjectCheckResult,
+)
+from core.object_check import estimate_market_rent
+
+
+def analyze_deal(
+    listing: ListingData,
+    object_check: ObjectCheckResult,
+    buying_power: BuyingPowerResult,
+    monthly_rent: float | None = None,
+) -> DealAnalysisResult:
+    """Main entry point for Step 3. Orchestrates every sub-calculation and
+    assembles the final DealAnalysisResult.
+
+    Assumes listing.purchase_price is set — check_object() (Step 2) already
+    validates this before an ObjectCheckResult can exist.
+
+    `monthly_rent`: pass in a rent estimate from scraping.rent_comps.estimate_rent()
+    (real comparable listings, when available) to use instead of the plain
+    Bundesland-average/yield fallback in core.object_check.estimate_market_rent().
+    """
+    purchase_price = listing.purchase_price
+    living_area = listing.living_area_sqm or 0.0
+
+    available_equity = max(buying_power.available_savings - object_check.purchase_costs.total_purchase_costs, 0.0)
+    loan_amount = max(purchase_price - available_equity, 0.0)
+    ltv_tier = calculate_bankability(purchase_price, available_equity)
+
+    interest_rate = ASSUMED_INTEREST_RATES[buying_power.fixed_rate_term_years]
+    monthly_mortgage_payment = loan_amount * (buying_power.tilgung_rate + interest_rate) / 12
+    mortgage_interest_year1 = loan_amount * interest_rate
+
+    if monthly_rent is None:
+        monthly_rent = estimate_market_rent(listing) or 0.0
+    hausgeld_monthly = listing.hausgeld if listing.hausgeld is not None else living_area * ASSUMED_HAUSGELD_MONTHLY_PER_SQM
+    insurance_monthly = living_area * ASSUMED_INSURANCE_ANNUAL_PER_SQM / 12
+    maintenance_monthly = living_area * ASSUMED_MAINTENANCE_MONTHLY_PER_SQM
+
+    monthly_cash_flow = calculate_monthly_cash_flow(
+        monthly_rent, monthly_mortgage_payment, hausgeld_monthly, insurance_monthly, maintenance_monthly
+    )
+    tax_estimate_year1 = calculate_tax_estimate_year1(
+        purchase_price,
+        listing.year_built,
+        monthly_rent * 12,
+        mortgage_interest_year1,
+        hausgeld_monthly * 12,
+        insurance_monthly * 12,
+        maintenance_monthly * 12,
+    )
+    equity_after_10_years = calculate_equity_after_n_years(
+        purchase_price, loan_amount, buying_power.tilgung_rate, interest_rate, years=10
+    )
+    break_even_rent = calculate_break_even_rent(
+        monthly_mortgage_payment, hausgeld_monthly, insurance_monthly, maintenance_monthly
+    )
+    refinancing_risk = calculate_refinancing_risk(buying_power.fixed_rate_term_years, ltv_tier)
+
+    vacancy_risk = _clamp(1 - (monthly_rent - break_even_rent) / monthly_rent, 0.0, 1.0) if monthly_rent > 0 else 1.0
+    interest_rate_risk = REFINANCING_RISK_SCORE[refinancing_risk]
+
+    annual_rent = monthly_rent * 12
+    estimated_market_value = annual_rent / ASSUMED_GROSS_YIELD if annual_rent > 0 else purchase_price
+
+    scores = {
+        "cash_flow": score_cash_flow(monthly_cash_flow),
+        "financing": score_financing(ltv_tier),
+        "tax_efficiency": score_tax_efficiency(tax_estimate_year1),
+        "risk": score_risk(vacancy_risk, interest_rate_risk),
+        "deal_quality": score_deal_quality(purchase_price, estimated_market_value),
+    }
+
+    return DealAnalysisResult(
+        investment_score=calculate_investment_score(scores),
+        bankability_ltv_tier=ltv_tier,
+        monthly_cash_flow=monthly_cash_flow,
+        tax_estimate_year1=tax_estimate_year1,
+        equity_after_10_years=equity_after_10_years,
+        break_even_rent=break_even_rent,
+        refinancing_risk=refinancing_risk,
+    )
+
+
+def _clamp(value: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, value))
+
+
+# ── Investment Score components (each 0-100, weighted via SCORE_WEIGHTS) ──────
+
+def score_cash_flow(monthly_cash_flow: float) -> float:
+    """Neutral at 50 (break-even); +/-1 point per CASH_FLOW_SCORE_EUR_PER_POINT
+    of monthly cash flow."""
+    return _clamp(50 + monthly_cash_flow / CASH_FLOW_SCORE_EUR_PER_POINT, 0.0, 100.0)
+
+
+def score_financing(ltv_tier: int) -> float:
+    """100 at/below the base LTV tier, losing points per tier step above it."""
+    return _clamp(100 - (ltv_tier - FINANCING_SCORE_LTV_BASE) * FINANCING_SCORE_PER_LTV_POINT, 0.0, 100.0)
+
+
+def score_tax_efficiency(tax_estimate_year1: float) -> float:
+    """Neutral at 50. A year-1 loss (negative value, i.e. a tax shield) scores
+    above 50; a taxable profit scores below 50."""
+    return _clamp(50 - tax_estimate_year1 / TAX_EFFICIENCY_SCORE_EUR_PER_POINT, 0.0, 100.0)
+
+
+def score_risk(vacancy_risk: float, interest_rate_risk: float) -> float:
+    """vacancy_risk and interest_rate_risk are both 0-1 fractions; 100 means
+    no risk at all, 0 means maximum risk on both fronts."""
+    return _clamp(100 * (1 - (vacancy_risk + interest_rate_risk) / 2), 0.0, 100.0)
+
+
+def score_deal_quality(listing_price: float, estimated_market_value: float) -> float:
+    """Neutral at 50 (priced at estimated market value); scores higher when
+    the listing is priced below it, lower when priced above it."""
+    if estimated_market_value <= 0:
+        return 50.0
+    price_ratio = listing_price / estimated_market_value
+    return _clamp(50 + (1 - price_ratio) * DEAL_QUALITY_SCORE_PER_RATIO_POINT, 0.0, 100.0)
+
+
+def calculate_investment_score(scores: dict[str, float]) -> InvestmentScoreBreakdown:
+    """Applies config.settings.SCORE_WEIGHTS to the five component scores."""
+    total = sum(scores[key] * weight for key, weight in SCORE_WEIGHTS.items())
+    return InvestmentScoreBreakdown(
+        cash_flow_score=scores["cash_flow"],
+        financing_score=scores["financing"],
+        tax_efficiency_score=scores["tax_efficiency"],
+        risk_score=scores["risk"],
+        deal_quality_score=scores["deal_quality"],
+        total_score=total,
+    )
+
+
+# ── Financing / bankability ────────────────────────────────────────────────────
+
+def calculate_bankability(purchase_price: float, available_equity: float) -> int:
+    """Returns likely LTV tier: 80 / 90 / 100 / 110, based on how much of the
+    purchase price is covered by the buyer's own equity."""
+    if purchase_price <= 0:
+        return 110
+    loan_ratio = 1 - available_equity / purchase_price
+    if loan_ratio <= 0.80:
+        return 80
+    if loan_ratio <= 0.90:
+        return 90
+    if loan_ratio <= 1.00:
+        return 100
+    return 110
+
+
+# ── Cash flow, tax, equity, risk ───────────────────────────────────────────────
+
+def calculate_monthly_cash_flow(
+    rent: float, mortgage_payment: float, hausgeld: float, insurance: float, maintenance_reserve: float
+) -> float:
+    return rent - mortgage_payment - hausgeld - insurance - maintenance_reserve
+
+
+def calculate_tax_estimate_year1(
+    purchase_price: float,
+    year_built: int | None,
+    annual_rental_income: float,
+    mortgage_interest_year1: float,
+    hausgeld_annual: float,
+    insurance_annual: float,
+    maintenance_annual: float,
+) -> float:
+    """AfA (building depreciation) + mortgage interest + Hausgeld + insurance
+    + maintenance are deducted from annual rental income. Negative result =
+    a tax loss (tax shield); positive = taxable profit.
+
+    A simplified estimate — a full Anlage V split (recoverable vs.
+    non-recoverable Hausgeld, Instandhaltungsrücklage timing) is Phase 2
+    scope (phase2/tax_module)."""
+    afa_rate = AFA_RATE_PRE_1925 if year_built and year_built < 1925 else AFA_RATE_POST_1924
+    depreciable_base = purchase_price * (1 - LAND_VALUE_RATIO)
+    afa_year1 = depreciable_base * afa_rate
+
+    total_deductions = afa_year1 + mortgage_interest_year1 + hausgeld_annual + insurance_annual + maintenance_annual
+    return annual_rental_income - total_deductions
+
+
+def calculate_equity_after_n_years(
+    purchase_price: float, loan_amount: float, tilgung_rate: float, interest_rate: float, years: int = 10
+) -> float:
+    """purchase_price - remaining loan balance after `years`, using the
+    standard annuity remaining-balance formula. Ignores property value
+    appreciation — a deliberately conservative, transparent assumption."""
+    if loan_amount <= 0:
+        return purchase_price
+
+    monthly_payment = loan_amount * (tilgung_rate + interest_rate) / 12
+    monthly_rate = interest_rate / 12
+    months = years * 12
+
+    if monthly_rate == 0:
+        remaining_balance = max(loan_amount - monthly_payment * months, 0.0)
+    else:
+        remaining_balance = loan_amount * (1 + monthly_rate) ** months - monthly_payment * (
+            ((1 + monthly_rate) ** months - 1) / monthly_rate
+        )
+        remaining_balance = max(remaining_balance, 0.0)
+
+    return purchase_price - remaining_balance
+
+
+def calculate_break_even_rent(
+    mortgage_payment: float, hausgeld: float, insurance: float, maintenance_reserve: float
+) -> float:
+    return mortgage_payment + hausgeld + insurance + maintenance_reserve
+
+
+def calculate_refinancing_risk(fixed_rate_term_years: int, ltv_tier: int) -> str:
+    """Returns "low" | "medium" | "high". Shorter fixed-rate terms mean more
+    exposure to future rate changes at refinancing; higher LTV means less
+    equity cushion — both increase risk."""
+    risk_points = 0
+    if fixed_rate_term_years <= 10:
+        risk_points += 2
+    elif fixed_rate_term_years <= 15:
+        risk_points += 1
+
+    if ltv_tier >= 100:
+        risk_points += 2
+    elif ltv_tier >= 90:
+        risk_points += 1
+
+    if risk_points >= 3:
+        return "high"
+    if risk_points >= 1:
+        return "medium"
+    return "low"

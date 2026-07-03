@@ -1,0 +1,17 @@
+# Web framework
+streamlit==1.45.1
+
+# Scraping
+playwright==1.52.0
+apify-client==1.9.2  # not wired in yet — reserved for a future Immowelt/ImmoScout24 fallback
+
+# LLM
+anthropic==0.55.0
+
+# Charts
+plotly==6.1.2
+
+# Utilities
+python-dotenv==1.1.0
+httpx==0.28.1
+pydantic==2.11.5

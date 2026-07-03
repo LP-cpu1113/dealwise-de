@@ -1,0 +1,200 @@
+"""Comparable rent lookup via Kleinanzeigen.de's own rental listings.
+
+Finds real, current rental listings near a target property to estimate
+market rent — far more precise than a state-level average, since it reflects
+the actual local market down to the postal code, rather than a Bundesland-wide
+mean that can hide large intra-state or intra-city variation (e.g. a state
+average can differ from its own capital city by 2x, and different districts
+of the same city can differ just as much).
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+
+import httpx
+from playwright.sync_api import sync_playwright
+
+from core.models import ListingData
+from core.object_check import estimate_market_rent as _fallback_estimate_market_rent
+from scraping.parser import parse_area, parse_price
+
+_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+)
+_AREA_TOLERANCE = 0.35   # only use comps within +/-35% of the target living area
+_ROOM_TOLERANCE = 1.0    # only use comps within +/-1 room, when room count is known
+_MIN_COMPS = 3           # below this, a median isn't reliable enough to trust
+_PLZ_RE = re.compile(r"\b(\d{5})\b")
+_COMP_RE = re.compile(r"([\d.,]+)\s*m²\s*·\s*([\d.,]+)\s*Zi\..*?([\d.,]+)\s*€", re.DOTALL)
+
+# Furnished/short-term lets (möbliert, Wohnen auf Zeit, sublets) command very
+# different rents than a standard unfurnished long-term lease — mixing them
+# into the comp pool would skew the median. Excluded by keyword, since search
+# result cards don't expose a structured "furnished" flag to filter on.
+_EXCLUDE_KEYWORDS = (
+    "möbliert", "moebliert", "wohnen auf zeit", "wg-zimmer",
+    "untermiete", "zwischenmiete", "befristet",
+)
+
+# Old (pre-war) vs. new construction rent very differently. Rental listing
+# detail pages don't carry a Baujahr field at all (checked directly — only
+# "kaufen" listings do), so exact year matching isn't possible even by
+# visiting each comp's own page. But titles often say "Altbau"/"Neubau"
+# explicitly, and that's already in the search-card text we scrape — free,
+# no extra requests. Only used to reject a clear mismatch; a comp that
+# states neither is kept (absence of a tag isn't evidence either way).
+_NEUBAU_YEAR_THRESHOLD = 2010
+_ALTBAU_YEAR_THRESHOLD = 1949
+
+
+def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
+    """Best-available monthly rent estimate, with a transparent source label:
+      1. The listing's own stated rent.
+      2. A median from real, current comparable Kleinanzeigen rental
+         listings near the property (same postal code, similar size).
+      3. core.object_check's Bundesland-average / yield-based fallback.
+    """
+    if listing.listed_rent:
+        return listing.listed_rent, "the listing's own stated rent"
+
+    plz = _extract_plz(listing.location)
+    if plz and listing.living_area_sqm:
+        target_era = _era_from_year(listing.year_built)
+        rent_per_sqm = find_comparable_rent_per_sqm(plz, listing.living_area_sqm, listing.rooms, target_era)
+        if rent_per_sqm is not None:
+            return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
+
+    fallback = _fallback_estimate_market_rent(listing)
+    if fallback is None:
+        return None, "unknown"
+    source = "a Bundesland-average rent/m²" if listing.living_area_sqm else "an assumed rental yield"
+    return fallback, source
+
+
+def find_comparable_rent_per_sqm(
+    plz: str,
+    target_area_sqm: float,
+    target_rooms: float | None = None,
+    target_era: str | None = None,
+) -> float | None:
+    """Median EUR/m² asking rent from current Kleinanzeigen rental listings
+    near `plz`, filtered to a similar size, room count, and construction era
+    (old/"altbau" vs. new/"neubau" — see `_era_from_year`) as the target, and
+    excluding furnished/short-term listings. Returns None if the postal code
+    can't be resolved, the scrape fails, or too few comparable listings are
+    found (rather than trust a shaky 1-2-listing median).
+    """
+    location_id = _resolve_location_id(plz)
+    if location_id is None:
+        return None
+
+    try:
+        comps = _fetch_rental_comps(plz, location_id)
+    except Exception:
+        return None
+
+    filtered = [
+        price / area
+        for price, area, rooms, era in comps
+        if area > 0
+        and abs(area - target_area_sqm) / target_area_sqm <= _AREA_TOLERANCE
+        and (target_rooms is None or rooms is None or abs(rooms - target_rooms) <= _ROOM_TOLERANCE)
+        and (target_era is None or era is None or era == target_era)
+    ]
+    if len(filtered) < _MIN_COMPS:
+        return None
+
+    return statistics.median(filtered)
+
+
+def _era_from_year(year_built: int | None) -> str | None:
+    """"altbau" | "neubau" | None (ambiguous / unknown)."""
+    if year_built is None:
+        return None
+    if year_built < _ALTBAU_YEAR_THRESHOLD:
+        return "altbau"
+    if year_built >= _NEUBAU_YEAR_THRESHOLD:
+        return "neubau"
+    return None
+
+
+def _era_from_text(text: str) -> str | None:
+    low = text.lower()
+    if "altbau" in low:
+        return "altbau"
+    if "neubau" in low:
+        return "neubau"
+    return None
+
+
+def _extract_plz(location: str | None) -> str | None:
+    if not location:
+        return None
+    match = _PLZ_RE.search(location)
+    return match.group(1) if match else None
+
+
+def _resolve_location_id(plz: str) -> str | None:
+    """Kleinanzeigen's own location-suggestion endpoint resolves a postal
+    code to the internal location ID needed to build a search URL."""
+    try:
+        response = httpx.get(
+            "https://www.kleinanzeigen.de/s-ort-empfehlungen.json",
+            params={"query": plz},
+            headers={"User-Agent": _USER_AGENT},
+            timeout=10.0,
+        )
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+
+    for key, label in response.json().items():
+        if key != "_0" and plz in label:
+            return key.lstrip("_")
+    return None
+
+
+def _fetch_rental_comps(plz: str, location_id: str) -> list[tuple[float, float, float | None, str | None]]:
+    """Scrapes (price, living_area_sqm, rooms, era) tuples from current
+    Kleinanzeigen "Wohnung mieten" listings in the given location, skipping
+    furnished/short-term listings (see _EXCLUDE_KEYWORDS)."""
+    url = f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(user_agent=_USER_AGENT)
+            page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+            page.wait_for_timeout(1000)
+            card_texts = page.locator("article.aditem").all_inner_texts()
+        finally:
+            browser.close()
+
+    comps = []
+    for text in card_texts:
+        if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
+            continue
+        comp = _parse_comp(text)
+        if comp is not None:
+            comps.append(comp)
+    return comps
+
+
+def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None] | None:
+    """Extracts (price, area, rooms, era) from a listing card's text, e.g.
+    "...\\nAltbauwohnung...\\n89,14 m² · 3 Zi.\\n2.585 €" -> (2585.0, 89.14, 3.0, "altbau")."""
+    match = _COMP_RE.search(card_text)
+    if not match:
+        return None
+
+    area_str, rooms_str, price_str = match.groups()
+    area = parse_area(area_str)
+    rooms = parse_area(rooms_str)
+    price = parse_price(price_str)
+    if area is None or price is None or area <= 0:
+        return None
+    return price, area, rooms, _era_from_text(card_text)
