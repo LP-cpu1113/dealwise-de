@@ -61,14 +61,27 @@ with st.expander("Enter listing details manually", expanded=listing is None and 
         living_area_sqm = st.number_input("Living area (m²)", min_value=0.0, step=1.0)
         rooms = st.number_input("Number of rooms", min_value=0.0, step=0.5)
         year_built = st.number_input("Year built", min_value=1800, max_value=2100, step=1)
+        last_renovated_year = st.number_input(
+            "Last renovated year (0 = unknown/never)", min_value=0, max_value=2100, step=1
+        )
         energy_class = st.selectbox("Energy class", ["A+", "A", "B", "C", "D", "E", "F", "G", "H", "Unknown"])
         location = st.text_input("Location / district")
         listed_rent = st.number_input("Listed rent (€/month, if known)", min_value=0.0, step=50.0)
         hausgeld = st.number_input("Hausgeld (€/month, if known)", min_value=0.0, step=10.0)
 
+        amenity_col1, amenity_col2, amenity_col3 = st.columns(3)
+        _TRI_STATE = ["Unknown", "Yes", "No"]
+        with amenity_col1:
+            kitchen_choice = st.selectbox("Fitted kitchen (Einbauküche)?", _TRI_STATE)
+        with amenity_col2:
+            balcony_choice = st.selectbox("Balcony/terrace?", _TRI_STATE)
+        with amenity_col3:
+            elevator_choice = st.selectbox("Elevator?", _TRI_STATE)
+
         manual_submitted = st.form_submit_button("Use manual data")
 
         if manual_submitted:
+            _tri_state_to_bool = {"Unknown": None, "Yes": True, "No": False}
             listing = ListingData(
                 source_url=url or "manual-entry",
                 source_site="manual",
@@ -76,10 +89,14 @@ with st.expander("Enter listing details manually", expanded=listing is None and 
                 living_area_sqm=living_area_sqm,
                 rooms=rooms,
                 year_built=year_built,
+                last_renovated_year=last_renovated_year or None,
                 energy_class=energy_class,
                 location=location,
                 listed_rent=listed_rent or None,
                 hausgeld=hausgeld or None,
+                has_fitted_kitchen=_tri_state_to_bool[kitchen_choice],
+                has_balcony=_tri_state_to_bool[balcony_choice],
+                has_elevator=_tri_state_to_bool[elevator_choice],
                 was_manually_entered=True,
             )
 
@@ -124,15 +141,28 @@ if listing is not None:
         render_metric_row(
             {
                 "Hausgeld": format_currency(listing.hausgeld) + "/month" if listing.hausgeld else "Unknown",
-                "Listed rent": format_currency(listing.listed_rent) + "/month" if listing.listed_rent else "Not listed",
                 "Energy class": listing.energy_class or "Unknown",
                 "Bundesland": listing.bundesland or "Unknown",
+                "Last renovated": str(listing.last_renovated_year) if listing.last_renovated_year else "Unknown",
+            }
+        )
+
+        def _tri_state_label(value: bool | None) -> str:
+            return {True: "Yes", False: "No", None: "Unknown"}[value]
+
+        render_metric_row(
+            {
+                "Fitted kitchen": _tri_state_label(listing.has_fitted_kitchen),
+                "Balcony/terrace": _tri_state_label(listing.has_balcony),
+                "Elevator": _tri_state_label(listing.has_elevator),
             }
         )
         st.caption(
             f"Location: {listing.location or 'Unknown'} · Source: {listing.source_site}"
             + (" (manually entered)" if listing.was_manually_entered else "")
-            + " · Altbau (pre-1949) / Neubau (2010+) affects the rent estimate in Step 3 — see Rent Model page."
+            + " · Amenities/renovation year for scraped listings are best-effort, extracted from the "
+            "free-text description (no structured field for these on Kleinanzeigen) — \"Unknown\" means "
+            "not mentioned, not confirmed absent."
         )
 
         st.subheader("Purchase costs")

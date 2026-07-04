@@ -62,11 +62,23 @@ class ListingData(BaseModel):
     living_area_sqm: float | None = None
     rooms: float | None = None
     year_built: int | None = None
+    last_renovated_year: int | None = None    # a well-renovated older building can rent/sell like a much newer one
     energy_class: str | None = None
     location: str | None = None
     bundesland: str | None = None
     listed_rent: float | None = None
     hausgeld: float | None = None
+
+    # Kleinanzeigen has no structured field for these — confirmed by direct
+    # inspection of a live listing's #viewad-details (only Wohnfläche,
+    # Zimmer, Schlafzimmer, Badezimmer, Etage, Wohnungstyp, Baujahr,
+    # Hausgeld, Provision are structured). Best-effort keyword search over
+    # the free-text description instead (see scraping/parser.py) — None
+    # means "not mentioned", not "confirmed absent".
+    has_fitted_kitchen: bool | None = None   # Einbauküche — worth ~50-120€/month in rent (praxiswissen-immobilien.de)
+    has_balcony: bool | None = None           # Balkon/Terrasse — worth ~50-90€/month in rent
+    has_elevator: bool | None = None          # Aufzug/Fahrstuhl
+
     was_manually_entered: bool = False
 
 

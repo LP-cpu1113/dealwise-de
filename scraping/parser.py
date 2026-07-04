@@ -14,6 +14,35 @@ from core.models import ListingData
 _NUMBER_RE = re.compile(r"[\d.,]+")
 _ENERGY_CLASS_RE = re.compile(r"Energieeffizienzklasse:?\s*([A-H]\+{0,2})", re.IGNORECASE)
 
+# Kleinanzeigen has no structured field for these amenities (confirmed by
+# direct inspection of a live listing's #viewad-details — only Wohnfläche,
+# Zimmer, Schlafzimmer, Badezimmer, Etage, Wohnungstyp, Baujahr, Hausgeld,
+# Provision are structured there). Best-effort keyword search over the
+# free-text description instead — a miss means "not mentioned", not
+# "confirmed absent", since not every listing spells out every amenity.
+_KITCHEN_KEYWORDS = ("einbauküche", "ebk")
+_BALCONY_KEYWORDS = ("balkon", "terrasse")
+_ELEVATOR_KEYWORDS = ("aufzug", "fahrstuhl", "lift")
+# Matches a renovation year on either side of the keyword: "saniert 2015" /
+# "renoviert: 2020" as well as "2018 vollständig saniert" / "2019 im Zuge
+# einer Modernisierung" — German phrasing puts the year on both sides about
+# equally often, so a one-directional regex would miss half of them.
+_RENOVATION_YEAR_RE = re.compile(
+    r"(?:(\d{4})\D{0,20}(?:kernsanier\w*|sanier\w*|renovier\w*|modernisier\w*)"
+    r"|(?:kernsanier\w*|sanier\w*|renovier\w*|modernisier\w*)\D{0,20}(\d{4}))",
+    re.IGNORECASE,
+)
+
+
+def _mentions_any(description_text: str | None, keywords: tuple[str, ...]) -> bool | None:
+    """True if any keyword appears, None if the description is empty/missing
+    (unknown) — never False, since absence of the word isn't confirmation
+    the feature is actually missing."""
+    if not description_text:
+        return None
+    low = description_text.lower()
+    return True if any(kw in low for kw in keywords) else None
+
 
 def parse_price(raw: str | float | None) -> float | None:
     """Handles German number formats, e.g. "450.000 €" -> 450000.0.
@@ -63,6 +92,30 @@ def parse_energy_class(description_text: str | None) -> str | None:
     return match.group(1).upper() if match else None
 
 
+_NEGATION_WORDS = ("kein", "keine", "keinen", "nicht", "ohne")
+
+
+def parse_last_renovated_year(description_text: str | None) -> int | None:
+    """Extracts a renovation year from free-text like "vollständig saniert
+    2018" or "Kernsanierung 2020" — no structured field for this either.
+    A well-renovated older building can rent/sell like a much newer one, so
+    this matters alongside (not instead of) Baujahr.
+
+    Skips matches like "Baujahr 1905, keine Renovierung bekannt" — a
+    negation word between the year and the keyword means there's no real
+    renovation to report, not that 1905 was one."""
+    if not description_text:
+        return None
+    match = _RENOVATION_YEAR_RE.search(description_text)
+    if not match:
+        return None
+    span_text = match.group(0).lower()
+    if any(neg in span_text for neg in _NEGATION_WORDS):
+        return None
+    year = int(match.group(1) or match.group(2))
+    return year if 1900 <= year <= 2100 else None
+
+
 def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData:
     """Assembles a ListingData from a normalized raw field dict.
 
@@ -71,6 +124,7 @@ def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData
     description.
     """
     details = raw.get("details", {})
+    description = raw.get("description")
 
     return ListingData(
         source_url=source_url,
@@ -79,9 +133,13 @@ def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData
         living_area_sqm=parse_area(details.get("Wohnfläche")),
         rooms=parse_area(details.get("Zimmer")),
         year_built=int(m.group(0)) if (m := re.search(r"\d{4}", details.get("Baujahr", ""))) else None,
-        energy_class=parse_energy_class(raw.get("description")),
+        last_renovated_year=parse_last_renovated_year(description),
+        energy_class=parse_energy_class(description),
         location=raw.get("locality"),
         listed_rent=None,
         hausgeld=parse_price(details.get("Hausgeld")),
+        has_fitted_kitchen=_mentions_any(description, _KITCHEN_KEYWORDS),
+        has_balcony=_mentions_any(description, _BALCONY_KEYWORDS),
+        has_elevator=_mentions_any(description, _ELEVATOR_KEYWORDS),
         was_manually_entered=False,
     )
