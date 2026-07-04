@@ -18,11 +18,13 @@ from core.object_check import check_object
 
 def _buying_power(**overrides) -> BuyingPowerResult:
     defaults = dict(
-        max_safe_price=370000,
-        aggressive_limit=400000,
         bank_likely_limit=330000,
+        max_safe_price=370000,
         recommended_search_min=314500,
         recommended_search_max=370000,
+        max_affordable_monthly_payment=1155,
+        total_monthly_expenses=200,
+        remaining_balance_at_refinancing=300000,
         total_available_equity=40000,
         tilgung_rate=0.01,
         fixed_rate_term_years=10,

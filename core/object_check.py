@@ -9,6 +9,7 @@ from __future__ import annotations
 from config.settings import (
     ASSUMED_GROSS_YIELD,
     AVG_RENT_PER_SQM_BY_BUNDESLAND,
+    BORDERLINE_OVERAGE_FRACTION,
     GRUNDERWERBSTEUER_RATES,
     MAKLER_RATE,
     NOTARY_RATE,
@@ -63,10 +64,12 @@ def estimate_purchase_costs(purchase_price: float, bundesland: str | None) -> Pu
 
 def classify_affordability(total_cost: float, buying_power: BuyingPowerResult) -> str:
     """Returns "possible" | "borderline" | "too_expensive" based on where
-    total_cost falls relative to max_safe_price / aggressive_limit."""
+    total_cost falls relative to max_safe_price, with a
+    BORDERLINE_OVERAGE_FRACTION cushion above it before calling it
+    outright too expensive."""
     if total_cost <= buying_power.max_safe_price:
         return "possible"
-    if total_cost <= buying_power.aggressive_limit:
+    if total_cost <= buying_power.max_safe_price * (1 + BORDERLINE_OVERAGE_FRACTION):
         return "borderline"
     return "too_expensive"
 

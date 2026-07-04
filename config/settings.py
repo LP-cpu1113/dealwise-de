@@ -13,6 +13,8 @@ CLAUDE_MODEL: str = os.getenv("CLAUDE_MODEL", "claude-opus-4-8")
 MAX_LOAN_MULTIPLIER = 110          # max loan = 110x net monthly income
 AFFORDABILITY_RATIO = 0.35         # monthly payment ≤ 35% of net income
 RENTAL_INCOME_BANK_RECOGNITION = 0.80  # banks count 80% of gross rent
+NACHBELEIHUNG_LTV_CAP = 0.80        # banks let you tap equity up to 80% LTV on an already-owned property
+BORDERLINE_OVERAGE_FRACTION = 0.10  # up to 10% over max_safe_price still counts as "borderline", not "too_expensive"
 
 # ── Purchase cost rates (Germany) ────────────────────────────────────────────
 GRUNDERWERBSTEUER_RATES: dict[str, float] = {

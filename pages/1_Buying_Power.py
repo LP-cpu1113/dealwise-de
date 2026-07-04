@@ -1,6 +1,6 @@
 """Step 1 — Buying Power.
 
-Collects income/savings/mortgage preferences and shows how much property
+Collects income/expenses/mortgage preferences and shows how much property
 the user can safely finance. Calculation lives in core/buying_power.py —
 this page is presentation only.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from config.settings import RENTAL_INCOME_BANK_RECOGNITION
 from core.buying_power import calculate_buying_power
 from core.models import BuyingPowerInputs
 from core.rate_calibration import get_live_market_offset
@@ -26,6 +27,7 @@ with st.form("buying_power_form"):
     col1, col2 = st.columns(2)
 
     with col1:
+        st.markdown("**Income**")
         net_monthly_salary = st.number_input("Your net monthly salary (€)", min_value=0.0, step=100.0)
         gross_monthly_salary = st.number_input(
             "Your gross monthly salary (€, optional)",
@@ -35,24 +37,57 @@ with st.form("buying_power_form"):
         )
         partner_net_salary = st.number_input("Partner net monthly salary (€, optional)", min_value=0.0, step=100.0)
         partner_gross_salary = st.number_input("Partner gross monthly salary (€, optional)", min_value=0.0, step=100.0)
-        existing_loan_payments = st.number_input("Existing loan payments per month (€)", min_value=0.0, step=50.0)
-        available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
-        equity_from_other_properties = st.number_input(
-            "Equity available from other properties you own (€)",
+
+        st.markdown("**Monthly expenses**")
+        existing_loan_payments = st.number_input(
+            "Existing loan payments (€/month)",
             min_value=0.0,
-            step=1000.0,
+            step=50.0,
+            help="Car loans, personal loans, student loans, and any other credit you're already paying off.",
+        )
+        other_monthly_expenses = st.number_input(
+            "Other regular monthly expenses (€/month)",
+            min_value=0.0,
+            step=50.0,
             help=(
-                "Already own property with paid-down or appreciated equity? "
-                "German banks let you use it as extra collateral for a new "
-                "purchase via a second mortgage (Nachbeleihung) — enter that "
-                "usable amount here, on top of your cash savings above."
+                "Everything else that reduces what's left for a mortgage payment: insurance "
+                "(Versicherungen), subscriptions, typical living costs, transport/car costs, etc."
             ),
         )
+        available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
 
     with col2:
-        max_monthly_topup = st.select_slider("Max monthly top-up you're willing to pay", options=[0, 200, 500])
+        st.markdown("**Mortgage parameters**")
         fixed_rate_term_years = st.select_slider("Fixed rate term (years)", options=[10, 15, 20, 25, 30])
-        tilgung_rate = st.select_slider("Tilgung rate", options=[0.01, 0.02, 0.03], format_func=lambda r: f"{r:.0%}")
+        tilgung_rate = st.number_input(
+            "Tilgung rate (%)",
+            min_value=1.0,
+            max_value=4.0,
+            value=2.0,
+            step=0.1,
+            format="%.1f",
+            help="Annual amortization rate, e.g. 2.2%.",
+        ) / 100
+
+    with st.expander("Do you own another investment property? (optional — skip if not)"):
+        st.caption(
+            "Fill this in only if you already own another property. Its value and remaining loan "
+            "determine how much equity you can unlock (Nachbeleihung); its loan payment counts as "
+            "an expense above; its rental income counts as extra recognized income."
+        )
+        prop_col1, prop_col2 = st.columns(2)
+        with prop_col1:
+            other_property_value = st.number_input("Current market value (€)", min_value=0.0, step=5000.0)
+            other_property_remaining_loan = st.number_input("Remaining loan balance (€)", min_value=0.0, step=5000.0)
+        with prop_col2:
+            other_property_loan_payment = st.number_input(
+                "Its monthly loan payment (€/month)", min_value=0.0, step=50.0,
+                help="Counts as a monthly expense above, reducing what's left for a new mortgage.",
+            )
+            other_property_rental_income = st.number_input(
+                "Its monthly rental income (€/month)", min_value=0.0, step=50.0,
+                help=f"Counts as extra income, at the {RENTAL_INCOME_BANK_RECOGNITION:.0%} rate banks typically recognize.",
+            )
 
     submitted = st.form_submit_button("Calculate my buying power", type="primary")
 
@@ -63,9 +98,12 @@ if submitted:
         net_monthly_salary=net_monthly_salary,
         partner_net_salary=partner_net_salary or None,
         existing_loan_payments=existing_loan_payments,
+        other_monthly_expenses=other_monthly_expenses,
         available_savings=available_savings,
-        equity_from_other_properties=equity_from_other_properties,
-        max_monthly_topup=max_monthly_topup,
+        other_property_value=other_property_value,
+        other_property_remaining_loan=other_property_remaining_loan,
+        other_property_loan_payment=other_property_loan_payment,
+        other_property_rental_income=other_property_rental_income,
         fixed_rate_term_years=fixed_rate_term_years,
         tilgung_rate=tilgung_rate,
     )
@@ -76,14 +114,23 @@ if submitted:
     st.divider()
     render_metric_row(
         {
-            "Max safe price": format_currency(result.max_safe_price),
-            "Aggressive limit": format_currency(result.aggressive_limit),
-            "Bank likely limit": format_currency(result.bank_likely_limit),
+            "Bank likely limit (loan)": format_currency(result.bank_likely_limit),
+            "Max safe price (loan + equity)": format_currency(result.max_safe_price),
         }
     )
     st.caption(
         f"Recommended search range: "
         f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
+    )
+
+    st.markdown("###### Smaller details behind the numbers above")
+    detail_col1, detail_col2, detail_col3 = st.columns(3)
+    detail_col1.metric("Max affordable monthly payment", format_currency(result.max_affordable_monthly_payment))
+    detail_col2.metric("Total monthly expenses counted", format_currency(result.total_monthly_expenses))
+    detail_col3.metric(
+        f"Remaining balance after {result.fixed_rate_term_years}y",
+        format_currency(result.remaining_balance_at_refinancing),
+        help="What's left to refinance (Anschlussfinanzierung) once the fixed-rate term ends, at whatever rate is available then.",
     )
 
     live_offset = get_live_market_offset()

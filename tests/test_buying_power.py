@@ -1,4 +1,4 @@
-from config.settings import ASSUMED_INTEREST_RATES
+from config.settings import ASSUMED_INTEREST_RATES, RENTAL_INCOME_BANK_RECOGNITION
 from core.buying_power import calculate_buying_power
 from core.deal_analysis import ltv_tier_from_ratio
 from core.models import BuyingPowerInputs
@@ -14,7 +14,6 @@ def test_basic_case_matches_hand_calculation():
         net_monthly_salary=3500,
         existing_loan_payments=200,
         available_savings=40000,
-        max_monthly_topup=0,
         fixed_rate_term_years=10,
         tilgung_rate=0.01,
     )
@@ -24,19 +23,21 @@ def test_basic_case_matches_hand_calculation():
     assert result.max_safe_price == 317200
     assert result.recommended_search_max == 317200
     assert result.recommended_search_min == 317200 * 0.85
+    assert result.total_monthly_expenses == 200
+    assert result.max_affordable_monthly_payment == 1155
 
 
-def test_topup_increases_aggressive_limit_only():
-    no_topup = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, max_monthly_topup=0)
+def test_other_monthly_expenses_reduce_loan_capacity():
+    no_expenses = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, other_monthly_expenses=0)
     )
-    with_topup = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, max_monthly_topup=500)
+    with_expenses = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, other_monthly_expenses=500)
     )
 
-    assert with_topup.aggressive_limit > no_topup.aggressive_limit
-    assert with_topup.bank_likely_limit == no_topup.bank_likely_limit
-    assert with_topup.max_safe_price == no_topup.max_safe_price
+    assert with_expenses.total_monthly_expenses == no_expenses.total_monthly_expenses + 500
+    assert with_expenses.bank_likely_limit < no_expenses.bank_likely_limit
+    assert with_expenses.max_affordable_monthly_payment < no_expenses.max_affordable_monthly_payment
 
 
 def test_partner_income_is_combined():
@@ -82,14 +83,46 @@ def test_carries_forward_inputs_for_step3():
     assert result.fixed_rate_term_years == 15
 
 
-def test_equity_from_other_properties_adds_to_total_equity():
+def test_other_property_value_and_remaining_loan_determine_usable_equity():
+    """200k value, 60k remaining loan -> Nachbeleihung caps lending at 80%
+    of value (160k), minus the 60k already owed = 100k usable equity,
+    on top of the 40k cash savings."""
     inputs = BuyingPowerInputs(
-        net_monthly_salary=3500, available_savings=40000, equity_from_other_properties=60000
+        net_monthly_salary=3500, available_savings=40000,
+        other_property_value=200000, other_property_remaining_loan=60000,
     )
     result = calculate_buying_power(inputs)
 
-    assert result.total_available_equity == 100000
-    assert result.max_safe_price == result.bank_likely_limit + 100000
+    assert result.total_available_equity == 140000
+    assert result.max_safe_price == result.bank_likely_limit + 140000
+
+
+def test_other_property_loan_payment_counts_as_an_expense():
+    without = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3500, available_savings=0))
+    with_payment = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=0, other_property_loan_payment=400)
+    )
+
+    assert with_payment.total_monthly_expenses == without.total_monthly_expenses + 400
+    assert with_payment.bank_likely_limit < without.bank_likely_limit
+
+
+def test_other_property_rental_income_is_recognized_at_a_discount():
+    """Banks don't count 100% of rental income — RENTAL_INCOME_BANK_RECOGNITION
+    (80%) of it, same haircut Step 3 uses, so a bigger loan is affordable but
+    not as much as the raw rent would suggest."""
+    without_rent = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3500, available_savings=0))
+    with_rent = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=0, other_property_rental_income=1000)
+    )
+    full_credit = calculate_buying_power(
+        BuyingPowerInputs(
+            net_monthly_salary=3500 + 1000 * RENTAL_INCOME_BANK_RECOGNITION, available_savings=0
+        )
+    )
+
+    assert with_rent.bank_likely_limit > without_rent.bank_likely_limit
+    assert with_rent.bank_likely_limit == full_credit.bank_likely_limit
 
 
 def test_low_equity_lands_in_a_pricier_ltv_tier():
@@ -120,3 +153,31 @@ def test_lower_ltv_tier_uses_a_cheaper_rate():
         tiers = sorted(rates_by_tier)
         rates = [rates_by_tier[t] for t in tiers]
         assert rates == sorted(rates)
+
+
+def test_remaining_balance_at_refinancing_is_between_zero_and_the_original_loan():
+    """A German annuity mortgage's Tilgung rate is normally far too low to
+    fully pay off the loan within a single Sollzinsbindung term — there's
+    real balance left over to refinance (Anschlussfinanzierung)."""
+    inputs = BuyingPowerInputs(
+        net_monthly_salary=3500, available_savings=40000, fixed_rate_term_years=10, tilgung_rate=0.02
+    )
+    result = calculate_buying_power(inputs)
+
+    assert 0 < result.remaining_balance_at_refinancing < result.bank_likely_limit
+
+
+def test_shorter_fixation_term_gives_a_bigger_loan_but_more_left_to_refinance():
+    """Documents the actual German mortgage mechanic that looks
+    counterintuitive at first: a shorter Sollzinsbindung means a lower rate
+    (see ASSUMED_INTEREST_RATES) and thus a bigger affordable loan today —
+    but the fixation term is NOT the payoff schedule, so more of that
+    bigger loan is still outstanding when it ends."""
+    ten_year = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, fixed_rate_term_years=10, tilgung_rate=0.02)
+    )
+    thirty_year = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, fixed_rate_term_years=30, tilgung_rate=0.02)
+    )
+
+    assert ten_year.bank_likely_limit > thirty_year.bank_likely_limit

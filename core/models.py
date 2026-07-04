@@ -14,24 +14,36 @@ from pydantic import BaseModel
 class BuyingPowerInputs(BaseModel):
     net_monthly_salary: float
     partner_net_salary: float | None = None
-    existing_loan_payments: float = 0.0
+    existing_loan_payments: float = 0.0        # car/personal/student loans etc — an expense
+    other_monthly_expenses: float = 0.0         # insurance, subscriptions, general living costs etc — an expense
     available_savings: float = 0.0
-    equity_from_other_properties: float = 0.0  # e.g. via Nachbeleihung on an already-owned property
-    max_monthly_topup: float = 0.0       # 0 / 200 / 500 EUR
+
+    # An already-owned investment property, optional — skip all four if you
+    # don't have one. value/remaining_loan determine usable equity via
+    # Nachbeleihung; loan_payment is an expense; rental_income is extra
+    # income (banks only recognize RENTAL_INCOME_BANK_RECOGNITION of it).
+    other_property_value: float = 0.0
+    other_property_remaining_loan: float = 0.0
+    other_property_loan_payment: float = 0.0
+    other_property_rental_income: float = 0.0
+
     fixed_rate_term_years: int = 10       # 10 / 15 / 20 / 25 / 30
-    tilgung_rate: float = 0.02            # 1% / 2% / 3%
+    tilgung_rate: float = 0.02            # continuous, e.g. 2.2% — see pages/1_Buying_Power.py
 
 
 class BuyingPowerResult(BaseModel):
-    max_safe_price: float
-    aggressive_limit: float
-    bank_likely_limit: float
+    bank_likely_limit: float           # the loan itself — the headline number
+    max_safe_price: float               # loan + total usable equity
     recommended_search_min: float
     recommended_search_max: float
 
+    # Secondary, smaller-displayed numbers — see pages/1_Buying_Power.py.
+    max_affordable_monthly_payment: float   # computed from income minus every real expense, not user-picked
+    total_monthly_expenses: float           # auto-summed: existing loans + other expenses + other property's loan payment
+    remaining_balance_at_refinancing: float  # loan balance left when the fixed-rate term ends (Anschlussfinanzierung)
+
     # Carried forward from BuyingPowerInputs so Step 3 (Deal Analysis) can
     # reuse the same mortgage assumptions without re-reading Step 1's form.
-    # total_available_equity = available_savings + equity_from_other_properties.
     total_available_equity: float
     tilgung_rate: float
     fixed_rate_term_years: int
