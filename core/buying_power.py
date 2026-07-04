@@ -88,19 +88,15 @@ def _combine_income(inputs: BuyingPowerInputs) -> float:
 
 
 def _combine_expenses(inputs: BuyingPowerInputs) -> float:
-    """Every real recurring cost that reduces what's left for a new
-    mortgage payment — not the other properties' value or remaining loan
-    balances, which determine usable *equity* instead (see
-    _usable_equity_from_other_properties). current_rent is kept separate
-    from existing_loan_payments: rent isn't debt, but it still reduces
-    disposable income until the purchase replaces it."""
+    """Real committed monthly obligations only — not a full Haushaltsrechnung
+    living-cost estimate (no food/fuel/clothing here). Not the other
+    properties' value or remaining loan balances either, which determine
+    usable *equity* instead (see _usable_equity_from_other_properties).
+    current_rent is kept separate from existing_loan_payments: rent isn't
+    debt, but it still reduces disposable income until the purchase
+    replaces it."""
     other_property_payments = sum(p.loan_payment for p in inputs.other_properties)
-    return (
-        inputs.existing_loan_payments
-        + inputs.current_rent
-        + inputs.other_monthly_expenses
-        + other_property_payments
-    )
+    return inputs.existing_loan_payments + inputs.current_rent + other_property_payments
 
 
 def _usable_equity_from_other_properties(inputs: BuyingPowerInputs) -> float:

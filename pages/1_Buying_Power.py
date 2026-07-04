@@ -60,24 +60,13 @@ with col1:
     current_home_remaining_loan = 0.0
     current_home_loan_payment = 0.0
 
+    _LOAN_LABEL = "Existing loan/credit payments — car, consumer/personal/student loans, alimony (€/month)"
+
     if housing_situation == "Renting":
-        current_rent = st.number_input(
-            "Current rent (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help="What you pay in rent now. Not debt, but it reduces what you can afford until the purchase replaces it.",
-        )
-        existing_loan_payments = st.number_input(
-            "Other existing loan/credit payments (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc.",
-        )
+        current_rent = st.number_input("Current rent — reduces what you can afford until you buy (€/month)", min_value=0.0, step=50.0)
+        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0)
     elif housing_situation == "Own it — still paying a mortgage":
-        st.caption(
-            "Same idea as an investment property below — value and remaining loan tell you how "
-            "much equity is actually unlocked (Nachbeleihung), not just the monthly payment."
-        )
+        st.markdown("Current home — same idea as an investment property below (Nachbeleihung unlocks equity):")
         home_col1, home_col2 = st.columns(2)
         with home_col1:
             current_home_value = st.number_input("Current home's market value (€)", min_value=0.0, step=5000.0)
@@ -87,31 +76,11 @@ with col1:
                 "Monthly mortgage payment (€/month)", min_value=0.0, step=50.0
             )
         existing_loan_payments = st.number_input(
-            "Other existing loan/credit payments (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc. — not the mortgage above.",
+            "Other existing loan/credit payments — car, consumer/personal/student loans, alimony, not the mortgage above (€/month)",
+            min_value=0.0, step=50.0,
         )
     else:
-        existing_loan_payments = st.number_input(
-            "Existing loan/credit payments (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc.",
-        )
-    other_monthly_expenses = st.number_input(
-        "Other regular monthly expenses (€/month)",
-        min_value=0.0,
-        step=50.0,
-        help=(
-            "Everything a bank's own Haushaltsrechnung would count: food, clothing, electricity/"
-            "utilities, transport (fuel, car insurance, upkeep — not a car loan, that's in the field "
-            "above), leisure, insurance (health/life/disability), child maintenance/alimony "
-            "(Kindesunterhalt, if separated/divorced), and general children's living costs (German "
-            "banks typically use a rough guide of ~600-800€ base household living costs, +~200-250€ "
-            "per additional adult, +~250€ per child — enter your own real total, not these placeholders)."
-        ),
-    )
+        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0)
     st.markdown("**Savings**")
     available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
 
@@ -195,7 +164,6 @@ if submitted:
         partner_net_salary=partner_net_salary or None,
         existing_loan_payments=existing_loan_payments,
         current_rent=current_rent,
-        other_monthly_expenses=other_monthly_expenses,
         available_savings=available_savings,
         other_properties=other_properties,
         fixed_rate_term_years=fixed_rate_term_years,

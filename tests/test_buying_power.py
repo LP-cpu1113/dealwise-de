@@ -27,12 +27,12 @@ def test_basic_case_matches_hand_calculation():
     assert result.monthly_payment_for_max_loan == 1155
 
 
-def test_other_monthly_expenses_reduce_loan_capacity():
+def test_existing_loan_payments_reduce_loan_capacity():
     no_expenses = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, other_monthly_expenses=0)
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, existing_loan_payments=0)
     )
     with_expenses = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, other_monthly_expenses=500)
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, existing_loan_payments=500)
     )
 
     assert with_expenses.total_monthly_expenses == no_expenses.total_monthly_expenses + 500
