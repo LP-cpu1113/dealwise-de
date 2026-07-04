@@ -50,15 +50,20 @@ with col1:
 
     st.markdown("**Monthly expenses**")
     existing_loan_payments = st.number_input(
-        "Existing loan payments (€/month)",
+        "Existing loan/credit payments (€/month)",
         min_value=0.0,
         step=50.0,
         help=(
-            "Any credit you're already paying off: your current home loan (if you own where you "
-            "live now and still pay a mortgage on it), rent for your current home (it stops once "
-            "you buy, but reduces what you can afford until then), car loan/leasing, personal "
-            "loans, student loans, etc."
+            "Actual debt you're paying off: an existing mortgage on your current home (if you "
+            "already own it), car loan or leasing, consumer credit (Verbraucherkredit), personal "
+            "loans, student loans, etc. Not rent — that has its own field below."
         ),
+    )
+    current_rent = st.number_input(
+        "Current rent, if you rent (€/month)",
+        min_value=0.0,
+        step=50.0,
+        help="What you pay in rent now. Not debt, but it reduces what you can afford until the purchase replaces it.",
     )
     other_monthly_expenses = st.number_input(
         "Other regular monthly expenses (€/month)",
@@ -66,7 +71,8 @@ with col1:
         step=50.0,
         help=(
             "Everything else that reduces what's left for a mortgage payment: insurance "
-            "(Versicherungen), subscriptions, typical living costs, transport/car costs, etc."
+            "(Versicherungen), children/childcare costs (Kinderbetreuung), subscriptions, "
+            "typical living costs, transport/car running costs, etc."
         ),
     )
     available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
@@ -138,6 +144,7 @@ if submitted:
         net_monthly_salary=net_monthly_salary,
         partner_net_salary=partner_net_salary or None,
         existing_loan_payments=existing_loan_payments,
+        current_rent=current_rent,
         other_monthly_expenses=other_monthly_expenses,
         available_savings=available_savings,
         other_properties=other_properties,

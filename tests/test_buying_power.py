@@ -40,6 +40,18 @@ def test_other_monthly_expenses_reduce_loan_capacity():
     assert with_expenses.monthly_payment_for_max_loan < no_expenses.monthly_payment_for_max_loan
 
 
+def test_current_rent_is_a_separate_expense_from_existing_loans():
+    """Rent isn't debt (unlike existing_loan_payments), but it should still
+    reduce disposable income the same way until the purchase replaces it."""
+    no_rent = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000))
+    with_rent = calculate_buying_power(
+        BuyingPowerInputs(net_monthly_salary=3500, available_savings=40000, current_rent=800)
+    )
+
+    assert with_rent.total_monthly_expenses == no_rent.total_monthly_expenses + 800
+    assert with_rent.bank_likely_limit < no_rent.bank_likely_limit
+
+
 def test_partner_income_is_combined():
     solo = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3000, available_savings=0))
     combined = calculate_buying_power(

@@ -25,7 +25,8 @@ class OtherProperty(BaseModel):
 class BuyingPowerInputs(BaseModel):
     net_monthly_salary: float
     partner_net_salary: float | None = None
-    existing_loan_payments: float = 0.0        # car/personal/student loans etc — an expense
+    existing_loan_payments: float = 0.0        # car/personal/student loans, an existing mortgage on your current home, etc — real debt
+    current_rent: float = 0.0                   # what you pay in rent now, if you rent — not debt, but reduces disposable income until you buy
     other_monthly_expenses: float = 0.0         # insurance, subscriptions, general living costs etc — an expense
     available_savings: float = 0.0
 
