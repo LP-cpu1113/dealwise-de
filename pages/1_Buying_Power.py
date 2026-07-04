@@ -106,9 +106,10 @@ with col1:
         help=(
             "Everything a bank's own Haushaltsrechnung would count: food, clothing, electricity/"
             "utilities, transport (fuel, car insurance, upkeep — not a car loan, that's in the field "
-            "above), leisure, insurance (health/life/disability), and children (German banks "
-            "typically use a rough guide of ~600-800€ base household living costs, +~200-250€ per "
-            "additional adult, +~250€ per child — enter your own real total, not these placeholders)."
+            "above), leisure, insurance (health/life/disability), child maintenance/alimony "
+            "(Kindesunterhalt, if separated/divorced), and general children's living costs (German "
+            "banks typically use a rough guide of ~600-800€ base household living costs, +~200-250€ "
+            "per additional adult, +~250€ per child — enter your own real total, not these placeholders)."
         ),
     )
     st.markdown("**Savings**")
