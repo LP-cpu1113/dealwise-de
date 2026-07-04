@@ -114,6 +114,9 @@ def analyze_deal(
         equity_after_10_years=equity_after_10_years,
         break_even_rent=break_even_rent,
         refinancing_risk=refinancing_risk,
+        loan_amount=loan_amount,
+        interest_rate=interest_rate,
+        monthly_rent=monthly_rent,
     )
 
 

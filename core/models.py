@@ -86,3 +86,10 @@ class DealAnalysisResult(BaseModel):
     equity_after_10_years: float
     break_even_rent: float
     refinancing_risk: str                  # "low" | "medium" | "high"
+
+    # Carried forward so Phase 2's tax_module can run a multi-year Anlage V
+    # projection without re-deriving the loan/rate/rent this step already
+    # computed from the listing + buying power inputs.
+    loan_amount: float
+    interest_rate: float
+    monthly_rent: float
