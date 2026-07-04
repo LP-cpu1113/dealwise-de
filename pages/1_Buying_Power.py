@@ -11,32 +11,73 @@ import streamlit as st
 
 from config.settings import RENTAL_INCOME_BANK_RECOGNITION
 from core.buying_power import calculate_buying_power
-from core.models import BuyingPowerInputs
+from core.models import BuyingPowerInputs, OtherProperty
 from core.rate_calibration import get_live_market_offset
 from llm.explainer import explain_buying_power
 from ui.components import render_explanation_block, render_metric_row
 from utils.formatting import format_currency
 from utils.session_state import set_buying_power
 
+st.set_page_config(page_title="Buying Power — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 1 — Buying Power")
 st.caption("How much can you safely finance?")
 
-# ── Input form ──────────────────────────────────────────────────────────────
+# ── Other investment properties — dynamic list, lives outside the form below
+# since add/remove buttons can't be used inside an st.form. ──────────────────
+
+st.session_state.setdefault("other_property_ids", [])
+st.session_state.setdefault("next_property_id", 0)
+
+st.markdown("**Do you own other investment properties?**")
+st.caption(
+    "Optional — add one entry per property you already own. Value and remaining loan determine "
+    "how much equity you can unlock (Nachbeleihung); loan payment counts as an expense; rental "
+    f"income counts as extra income, at the {RENTAL_INCOME_BANK_RECOGNITION:.0%} rate banks recognize."
+)
+
+for pid in list(st.session_state.other_property_ids):
+    with st.expander(f"Property #{pid + 1}", expanded=True):
+        prop_col1, prop_col2 = st.columns(2)
+        with prop_col1:
+            st.number_input("Current market value (€)", min_value=0.0, step=5000.0, key=f"prop_value_{pid}")
+            st.number_input("Remaining loan balance (€)", min_value=0.0, step=5000.0, key=f"prop_remaining_{pid}")
+        with prop_col2:
+            st.number_input("Its monthly loan payment (€/month)", min_value=0.0, step=50.0, key=f"prop_payment_{pid}")
+            st.number_input("Its monthly rental income (€/month)", min_value=0.0, step=50.0, key=f"prop_rent_{pid}")
+        if st.button("Remove this property", key=f"remove_prop_{pid}"):
+            st.session_state.other_property_ids.remove(pid)
+            st.rerun()
+
+if st.button("+ Add another property"):
+    new_id = st.session_state.next_property_id
+    st.session_state.other_property_ids.append(new_id)
+    st.session_state.next_property_id += 1
+    st.rerun()
+
+st.divider()
+
+# ── Main form ─────────────────────────────────────────────────────────────────
 
 with st.form("buying_power_form"):
     col1, col2 = st.columns(2)
 
     with col1:
         st.markdown("**Income**")
-        net_monthly_salary = st.number_input("Your net monthly salary (€)", min_value=0.0, step=100.0)
+        net_monthly_salary = st.number_input(
+            "Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0
+        )
         gross_monthly_salary = st.number_input(
-            "Your gross monthly salary (€, optional)",
+            "Your gross monthly salary — before taxes (€, optional)",
             min_value=0.0,
             step=100.0,
             help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
         )
-        partner_net_salary = st.number_input("Partner net monthly salary (€, optional)", min_value=0.0, step=100.0)
-        partner_gross_salary = st.number_input("Partner gross monthly salary (€, optional)", min_value=0.0, step=100.0)
+        partner_net_salary = st.number_input(
+            "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0
+        )
+        partner_gross_salary = st.number_input(
+            "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0
+        )
 
         st.markdown("**Monthly expenses**")
         existing_loan_payments = st.number_input(
@@ -58,7 +99,10 @@ with st.form("buying_power_form"):
 
     with col2:
         st.markdown("**Mortgage parameters**")
-        fixed_rate_term_years = st.select_slider("Fixed rate term (years)", options=[10, 15, 20, 25, 30])
+        fixed_rate_term_years = st.select_slider(
+            "Fixed rate term (years)", options=[10, 15, 20, 25, 30], value=10,
+            help="Shorter terms get the lowest rate (see Bank Comparison) and the biggest loan today — but leave more outstanding to refinance later.",
+        )
         tilgung_rate = st.number_input(
             "Tilgung rate (%)",
             min_value=1.0,
@@ -69,41 +113,28 @@ with st.form("buying_power_form"):
             help="Annual amortization rate, e.g. 2.2%.",
         ) / 100
 
-    with st.expander("Do you own another investment property? (optional — skip if not)"):
-        st.caption(
-            "Fill this in only if you already own another property. Its value and remaining loan "
-            "determine how much equity you can unlock (Nachbeleihung); its loan payment counts as "
-            "an expense above; its rental income counts as extra recognized income."
-        )
-        prop_col1, prop_col2 = st.columns(2)
-        with prop_col1:
-            other_property_value = st.number_input("Current market value (€)", min_value=0.0, step=5000.0)
-            other_property_remaining_loan = st.number_input("Remaining loan balance (€)", min_value=0.0, step=5000.0)
-        with prop_col2:
-            other_property_loan_payment = st.number_input(
-                "Its monthly loan payment (€/month)", min_value=0.0, step=50.0,
-                help="Counts as a monthly expense above, reducing what's left for a new mortgage.",
-            )
-            other_property_rental_income = st.number_input(
-                "Its monthly rental income (€/month)", min_value=0.0, step=50.0,
-                help=f"Counts as extra income, at the {RENTAL_INCOME_BANK_RECOGNITION:.0%} rate banks typically recognize.",
-            )
-
     submitted = st.form_submit_button("Calculate my buying power", type="primary")
 
 # ── Result ──────────────────────────────────────────────────────────────────
 
 if submitted:
+    other_properties = [
+        OtherProperty(
+            value=st.session_state.get(f"prop_value_{pid}", 0.0),
+            remaining_loan=st.session_state.get(f"prop_remaining_{pid}", 0.0),
+            loan_payment=st.session_state.get(f"prop_payment_{pid}", 0.0),
+            rental_income=st.session_state.get(f"prop_rent_{pid}", 0.0),
+        )
+        for pid in st.session_state.other_property_ids
+    ]
+
     inputs = BuyingPowerInputs(
         net_monthly_salary=net_monthly_salary,
         partner_net_salary=partner_net_salary or None,
         existing_loan_payments=existing_loan_payments,
         other_monthly_expenses=other_monthly_expenses,
         available_savings=available_savings,
-        other_property_value=other_property_value,
-        other_property_remaining_loan=other_property_remaining_loan,
-        other_property_loan_payment=other_property_loan_payment,
-        other_property_rental_income=other_property_rental_income,
+        other_properties=other_properties,
         fixed_rate_term_years=fixed_rate_term_years,
         tilgung_rate=tilgung_rate,
     )
@@ -118,14 +149,10 @@ if submitted:
         f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
     )
     st.caption(f"Estimated monthly payment for that loan: {format_currency(result.monthly_payment_for_max_loan)}")
-
-    with st.expander("More details"):
-        st.caption(f"Max safe price (loan + equity): {format_currency(result.max_safe_price)}")
-        st.caption(f"Total monthly expenses counted: {format_currency(result.total_monthly_expenses)}")
-        st.caption(
-            f"Remaining balance after {result.fixed_rate_term_years}y (what's left to refinance via "
-            f"Anschlussfinanzierung): {format_currency(result.remaining_balance_at_refinancing)}"
-        )
+    st.caption(
+        f"Remaining balance after {result.fixed_rate_term_years}y (what's left to refinance via "
+        f"Anschlussfinanzierung): {format_currency(result.remaining_balance_at_refinancing)}"
+    )
 
     live_offset = get_live_market_offset()
     if live_offset is not None:

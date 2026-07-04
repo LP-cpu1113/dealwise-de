@@ -13,6 +13,7 @@ import streamlit as st
 from phase2.bank_comparison.scraper import get_bank_rates
 from utils.formatting import format_percentage
 
+st.set_page_config(page_title="Bank Comparison — DealWise", page_icon="🏠", layout="wide")
 st.title("Bank Rate Comparison")
 st.caption("Real, current mortgage rate examples — refreshed at most once a month.")
 

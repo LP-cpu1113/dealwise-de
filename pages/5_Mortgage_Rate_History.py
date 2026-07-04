@@ -22,6 +22,7 @@ from phase2.bank_comparison.scraper import get_bank_rates
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
 
+st.set_page_config(page_title="Rate History — DealWise", page_icon="🏠", layout="wide")
 st.title("Historical Mortgage Rate Chart")
 st.caption("German housing loan interest rates, 1967-present — Deutsche Bundesbank.")
 

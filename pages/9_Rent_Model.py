@@ -14,6 +14,7 @@ import streamlit as st
 
 from phase2.rent_model.model import train
 
+st.set_page_config(page_title="Rent Model — DealWise", page_icon="🏠", layout="wide")
 st.title("Rent Regression Model")
 st.caption("Hedonic rent-per-sqm regression, trained on real scraped comps — see the numbers, not just a prediction.")
 

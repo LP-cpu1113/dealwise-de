@@ -1,7 +1,7 @@
 from config.settings import ASSUMED_INTEREST_RATES, RENTAL_INCOME_BANK_RECOGNITION
 from core.buying_power import calculate_buying_power
 from core.deal_analysis import ltv_tier_from_ratio
-from core.models import BuyingPowerInputs
+from core.models import BuyingPowerInputs, OtherProperty
 
 
 def test_basic_case_matches_hand_calculation():
@@ -89,7 +89,7 @@ def test_other_property_value_and_remaining_loan_determine_usable_equity():
     on top of the 40k cash savings."""
     inputs = BuyingPowerInputs(
         net_monthly_salary=3500, available_savings=40000,
-        other_property_value=200000, other_property_remaining_loan=60000,
+        other_properties=[OtherProperty(value=200000, remaining_loan=60000)],
     )
     result = calculate_buying_power(inputs)
 
@@ -100,7 +100,10 @@ def test_other_property_value_and_remaining_loan_determine_usable_equity():
 def test_other_property_loan_payment_counts_as_an_expense():
     without = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3500, available_savings=0))
     with_payment = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=0, other_property_loan_payment=400)
+        BuyingPowerInputs(
+            net_monthly_salary=3500, available_savings=0,
+            other_properties=[OtherProperty(loan_payment=400)],
+        )
     )
 
     assert with_payment.total_monthly_expenses == without.total_monthly_expenses + 400
@@ -113,7 +116,10 @@ def test_other_property_rental_income_is_recognized_at_a_discount():
     not as much as the raw rent would suggest."""
     without_rent = calculate_buying_power(BuyingPowerInputs(net_monthly_salary=3500, available_savings=0))
     with_rent = calculate_buying_power(
-        BuyingPowerInputs(net_monthly_salary=3500, available_savings=0, other_property_rental_income=1000)
+        BuyingPowerInputs(
+            net_monthly_salary=3500, available_savings=0,
+            other_properties=[OtherProperty(rental_income=1000)],
+        )
     )
     full_credit = calculate_buying_power(
         BuyingPowerInputs(
@@ -123,6 +129,23 @@ def test_other_property_rental_income_is_recognized_at_a_discount():
 
     assert with_rent.bank_likely_limit > without_rent.bank_likely_limit
     assert with_rent.bank_likely_limit == full_credit.bank_likely_limit
+
+
+def test_multiple_other_properties_are_summed():
+    """Two properties: equity, expense, and income contributions from each
+    should add up, not overwrite each other."""
+    inputs = BuyingPowerInputs(
+        net_monthly_salary=3500, available_savings=0,
+        other_properties=[
+            OtherProperty(value=200000, remaining_loan=60000, loan_payment=400, rental_income=900),
+            OtherProperty(value=150000, remaining_loan=0, loan_payment=300, rental_income=700),
+        ],
+    )
+    result = calculate_buying_power(inputs)
+
+    expected_equity = (200000 * 0.8 - 60000) + (150000 * 0.8 - 0)
+    assert result.total_available_equity == expected_equity
+    assert result.total_monthly_expenses == 400 + 300
 
 
 def test_low_equity_lands_in_a_pricier_ltv_tier():

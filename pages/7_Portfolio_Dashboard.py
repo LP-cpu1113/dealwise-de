@@ -15,6 +15,7 @@ import streamlit as st
 from utils.formatting import format_currency
 from utils.session_state import get_portfolio, remove_from_portfolio
 
+st.set_page_config(page_title="Portfolio — DealWise", page_icon="🏠", layout="wide")
 st.title("Portfolio Dashboard")
 st.caption("Compare every property you've saved from Step 3 — Deal Analysis.")
 

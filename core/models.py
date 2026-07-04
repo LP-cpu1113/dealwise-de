@@ -6,10 +6,21 @@ against one typed contract instead of loose dicts in st.session_state.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 # ── Step 1: Buying Power ───────────────────────────────────────────────────────
+
+class OtherProperty(BaseModel):
+    """An already-owned investment property. value/remaining_loan determine
+    usable equity via Nachbeleihung; loan_payment is a monthly expense;
+    rental_income is extra income (banks only recognize a
+    RENTAL_INCOME_BANK_RECOGNITION share of it)."""
+    value: float = 0.0
+    remaining_loan: float = 0.0
+    loan_payment: float = 0.0
+    rental_income: float = 0.0
+
 
 class BuyingPowerInputs(BaseModel):
     net_monthly_salary: float
@@ -18,14 +29,7 @@ class BuyingPowerInputs(BaseModel):
     other_monthly_expenses: float = 0.0         # insurance, subscriptions, general living costs etc — an expense
     available_savings: float = 0.0
 
-    # An already-owned investment property, optional — skip all four if you
-    # don't have one. value/remaining_loan determine usable equity via
-    # Nachbeleihung; loan_payment is an expense; rental_income is extra
-    # income (banks only recognize RENTAL_INCOME_BANK_RECOGNITION of it).
-    other_property_value: float = 0.0
-    other_property_remaining_loan: float = 0.0
-    other_property_loan_payment: float = 0.0
-    other_property_rental_income: float = 0.0
+    other_properties: list[OtherProperty] = Field(default_factory=list)  # zero or more — some buyers own several
 
     fixed_rate_term_years: int = 10       # 10 / 15 / 20 / 25 / 30
     tilgung_rate: float = 0.02            # continuous, e.g. 2.2% — see pages/1_Buying_Power.py

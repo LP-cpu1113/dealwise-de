@@ -55,7 +55,7 @@ def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
     affordability_ceiling = disposable_income * AFFORDABILITY_RATIO
 
     income_cap = total_income * MAX_LOAN_MULTIPLIER
-    total_equity = inputs.available_savings + _usable_equity_from_other_property(inputs)
+    total_equity = inputs.available_savings + _usable_equity_from_other_properties(inputs)
 
     loan, rate_used = _solve_loan_amount(
         affordability_ceiling, inputs.tilgung_rate, inputs.fixed_rate_term_years, total_equity, income_cap
@@ -80,26 +80,31 @@ def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
 
 
 def _combine_income(inputs: BuyingPowerInputs) -> float:
-    """Own + partner net salary, plus recognized rental income from an
+    """Own + partner net salary, plus recognized rental income from every
     already-owned property (banks discount it, since a tenant can move out)."""
     household = inputs.net_monthly_salary + (inputs.partner_net_salary or 0.0)
-    recognized_rent = inputs.other_property_rental_income * RENTAL_INCOME_BANK_RECOGNITION
+    recognized_rent = sum(p.rental_income for p in inputs.other_properties) * RENTAL_INCOME_BANK_RECOGNITION
     return household + recognized_rent
 
 
 def _combine_expenses(inputs: BuyingPowerInputs) -> float:
     """Every real recurring cost that reduces what's left for a new
-    mortgage payment — not the other property's value or remaining loan
-    balance, which determine usable *equity* instead (see
-    _usable_equity_from_other_property)."""
-    return inputs.existing_loan_payments + inputs.other_monthly_expenses + inputs.other_property_loan_payment
+    mortgage payment — not the other properties' value or remaining loan
+    balances, which determine usable *equity* instead (see
+    _usable_equity_from_other_properties)."""
+    other_property_payments = sum(p.loan_payment for p in inputs.other_properties)
+    return inputs.existing_loan_payments + inputs.other_monthly_expenses + other_property_payments
 
 
-def _usable_equity_from_other_property(inputs: BuyingPowerInputs) -> float:
-    """A bank will lend (Nachbeleihung) up to NACHBELEIHUNG_LTV_CAP of the
-    property's value, minus whatever loan is already secured against it."""
-    max_loanable = inputs.other_property_value * NACHBELEIHUNG_LTV_CAP
-    return max(max_loanable - inputs.other_property_remaining_loan, 0.0)
+def _usable_equity_from_other_properties(inputs: BuyingPowerInputs) -> float:
+    """A bank will lend (Nachbeleihung) up to NACHBELEIHUNG_LTV_CAP of each
+    property's value, minus whatever loan is already secured against it —
+    summed across every property the buyer owns."""
+    total = 0.0
+    for p in inputs.other_properties:
+        max_loanable = p.value * NACHBELEIHUNG_LTV_CAP
+        total += max(max_loanable - p.remaining_loan, 0.0)
+    return total
 
 
 def _max_loan_from_income(monthly_income: float) -> float:

@@ -20,6 +20,7 @@ from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast, forec
 _SHOCK_FORECAST_ORIGIN = date(2021, 12, 1)   # last month before the 2022 ECB hiking cycle began
 _SHOCK_WINDOW_END = date(2023, 1, 1)
 
+st.set_page_config(page_title="Rate Forecast — DealWise", page_icon="🏠", layout="wide")
 st.title("Mortgage Rate Forecast")
 st.caption("Holt's linear trend method on the MFI-Zinsstatistik (2003-present), with a walk-forward backtest.")
 

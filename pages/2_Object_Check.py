@@ -23,6 +23,7 @@ BUNDESLAND_OPTIONS = ["Unknown (use national average)"] + sorted(
     k for k in GRUNDERWERBSTEUER_RATES if k != "default"
 )
 
+st.set_page_config(page_title="Object Check — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 2 — Object Check")
 st.caption(
     "Paste a Kleinanzeigen.de listing URL for automatic analysis. "
