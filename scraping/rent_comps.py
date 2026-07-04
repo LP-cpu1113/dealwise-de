@@ -35,9 +35,17 @@ _COMP_RE = re.compile(r"([\d.,]+)\s*m²\s*·\s*([\d.,]+)\s*Zi\..*?([\d.,]+)\s*�
 # different rents than a standard unfurnished long-term lease — mixing them
 # into the comp pool would skew the median. Excluded by keyword, since search
 # result cards don't expose a structured "furnished" flag to filter on.
+#
+# "vermietet"/"bereits vermietet" cards are excluded too: those reflect an
+# existing tenancy's Bestandsmiete (rent under a contract that may be 10-20+
+# years old), not a current Angebotsmiete/Neuvertragsmiete — German rent
+# control (Mietpreisbremse) caps annual increases for sitting tenants, so a
+# long-standing contract can sit well below what the same unit would fetch
+# on the market today. Mixing the two would understate the real comp rent.
 _EXCLUDE_KEYWORDS = (
     "möbliert", "moebliert", "wohnen auf zeit", "wg-zimmer",
     "untermiete", "zwischenmiete", "befristet",
+    "vermietet", "bereits vermietet",
 )
 
 # Old (pre-war) vs. new construction rent very differently. Rental listing
@@ -68,7 +76,7 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
 
     plz = extract_plz(listing.location)
     if plz and listing.living_area_sqm:
-        target_era = _era_from_year(listing.year_built)
+        target_era = era_from_year(listing.year_built)
         rent_per_sqm = find_comparable_rent_per_sqm(plz, listing.living_area_sqm, listing.rooms, target_era)
         if rent_per_sqm is not None:
             return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
@@ -108,7 +116,7 @@ def find_comparable_rent_per_sqm(
 ) -> float | None:
     """Median EUR/m² asking rent from current Kleinanzeigen rental listings
     near `plz`, filtered to a similar size, room count, and construction era
-    (old/"altbau" vs. new/"neubau" — see `_era_from_year`) as the target, and
+    (old/"altbau" vs. new/"neubau" — see `era_from_year`) as the target, and
     excluding furnished/short-term listings. Returns None if the postal code
     can't be resolved, the scrape fails, or too few comparable listings are
     found (rather than trust a shaky 1-2-listing median).
@@ -131,7 +139,7 @@ def find_comparable_rent_per_sqm(
     return statistics.median(filtered)
 
 
-def _era_from_year(year_built: int | None) -> str | None:
+def era_from_year(year_built: int | None) -> str | None:
     """"altbau" | "neubau" | None (ambiguous / unknown)."""
     if year_built is None:
         return None

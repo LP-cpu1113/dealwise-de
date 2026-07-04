@@ -16,7 +16,7 @@ from core.object_check import check_object
 from core.plz_bundesland import bundesland_from_plz
 from llm.explainer import explain_object_check
 from scraping import ScrapingFailed, get_listing
-from scraping.rent_comps import extract_plz
+from scraping.rent_comps import era_from_year, extract_plz
 from ui.components import render_explanation_block, render_metric_row, render_verdict_badge
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, set_object_check
@@ -109,19 +109,30 @@ if listing is not None:
         st.divider()
         render_verdict_badge(result.verdict)
 
+        era = era_from_year(listing.year_built)
+        era_label = {"altbau": "Altbau", "neubau": "Neubau"}.get(era, "Unknown (mid-century)" if listing.year_built else "Unknown")
+
         st.subheader("Listing")
         render_metric_row(
             {
                 "Purchase price": format_currency(listing.purchase_price or 0),
                 "Living area": f"{listing.living_area_sqm:.0f} m²" if listing.living_area_sqm else "Unknown",
                 "Rooms": f"{listing.rooms:.1f}" if listing.rooms else "Unknown",
-                "Year built": str(listing.year_built) if listing.year_built else "Unknown",
+                "Year built": f"{listing.year_built} ({era_label})" if listing.year_built else "Unknown",
+            }
+        )
+        render_metric_row(
+            {
+                "Hausgeld": format_currency(listing.hausgeld) + "/month" if listing.hausgeld else "Unknown",
+                "Listed rent": format_currency(listing.listed_rent) + "/month" if listing.listed_rent else "Not listed",
+                "Energy class": listing.energy_class or "Unknown",
+                "Bundesland": listing.bundesland or "Unknown",
             }
         )
         st.caption(
-            f"Location: {listing.location or 'Unknown'} · Energy class: {listing.energy_class or 'Unknown'} · "
-            f"Source: {listing.source_site}"
+            f"Location: {listing.location or 'Unknown'} · Source: {listing.source_site}"
             + (" (manually entered)" if listing.was_manually_entered else "")
+            + " · Altbau (pre-1949) / Neubau (2010+) affects the rent estimate in Step 3 — see Rent Model page."
         )
 
         st.subheader("Purchase costs")
