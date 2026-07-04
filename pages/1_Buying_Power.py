@@ -118,6 +118,7 @@ if st.button("+ Add another property"):
     st.session_state.next_property_id += 1
     st.rerun()
 
+st.divider()
 submitted = st.button("Calculate my buying power", type="primary")
 
 # ── Result ──────────────────────────────────────────────────────────────────
