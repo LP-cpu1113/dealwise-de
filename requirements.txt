@@ -11,6 +11,11 @@ anthropic==0.55.0
 # Charts
 plotly==6.1.2
 
+# Data science (rent regression model, rate forecasting)
+scikit-learn==1.9.0
+numpy==2.4.6
+pandas==2.3.3
+
 # Utilities
 python-dotenv==1.1.0
 httpx==0.28.1
