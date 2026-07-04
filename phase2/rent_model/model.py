@@ -1,0 +1,177 @@
+"""Hedonic rent regression — predicts EUR/m² asking rent from a property's
+own characteristics plus its Bundesland's known average, trained on real
+Kleinanzeigen rental comps (data/training_data.csv, see
+collect_training_data.py).
+
+Why price-per-sqm as the target, not total price: it's what
+scraping/rent_comps.py already multiplies by living_area_sqm downstream, and
+it's the standard hedonic-pricing framing (features explain a price *rate*,
+not a price that's mechanically dominated by size alone).
+
+Why the Bundesland average is itself a feature, not one-hot Bundesland
+dummies: with ~12-25 rows per region, 12 one-hot dummies would mostly fit
+noise. Feeding in config.settings' own AVG_RENT_PER_SQM_BY_BUNDESLAND lets
+the model learn a *correction* on top of a known regional anchor instead of
+having to relearn regional price levels from a small sample.
+
+Why an IQR outlier filter: the raw scrape has clear parsing/listing noise
+(price/m² observed from 0.01 to 240 — a garage or storage listing, or a
+mis-parsed price, isn't a comparable rental). Classic Tukey IQR bounds on
+price-per-sqm remove these before fitting, not after — an unfiltered fit
+would let a handful of broken rows dominate the loss.
+
+distance_from_center_km is real (Luftlinie from Alexanderplatz, looked up,
+not guessed) for Berlin's 5 collected districts — a single postal code per
+city can't capture intra-city variation, and Berlin's is large enough that
+a central Bezirk and an outer one differ like two different cities. Every
+other city in the training set has only one postal code, so this feature is
+0 (its own single reference point) for all of them; it can't inform
+intra-city variation there. At *prediction* time, an arbitrary listing's
+ListingData has no district/coordinates field, so distance is unknown and
+defaults to 0 too — this feature currently helps the model fit Berlin's
+training signal better, but doesn't make district-aware predictions for a
+new listing without a geocoding step this app doesn't have yet.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
+from sklearn.model_selection import train_test_split
+
+from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
+from core.models import ListingData
+
+_DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
+_FEATURES = ["area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm", "distance_from_center_km"]
+
+
+@dataclass
+class ModelEvaluation:
+    model_name: str
+    r2: float
+    mae: float
+    rmse: float
+    n_train: int
+    n_test: int
+
+
+@dataclass
+class TrainedRentModel:
+    linear_model: LinearRegression
+    forest_model: RandomForestRegressor
+    linear_eval: ModelEvaluation
+    forest_eval: ModelEvaluation
+    n_removed_as_outliers: int
+    coefficients: dict[str, float]
+    test_actual: np.ndarray
+    test_predicted_linear: np.ndarray
+
+
+def _load_and_clean() -> pd.DataFrame:
+    df = pd.read_csv(_DATA_PATH)
+    df["era"] = df["era"].fillna("")
+    df["is_altbau"] = (df["era"] == "altbau").astype(int)
+    df["is_neubau"] = (df["era"] == "neubau").astype(int)
+    df["bundesland_avg_rent_per_sqm"] = df["bundesland"].map(AVG_RENT_PER_SQM_BY_BUNDESLAND).fillna(
+        AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
+    )
+    df["price_per_sqm"] = df["price"] / df["area_sqm"]
+
+    q1, q3 = df["price_per_sqm"].quantile([0.25, 0.75])
+    iqr = q3 - q1
+    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    return df[(df["price_per_sqm"] >= lower) & (df["price_per_sqm"] <= upper)].copy()
+
+
+def train() -> TrainedRentModel:
+    raw = pd.read_csv(_DATA_PATH)
+    cleaned = _load_and_clean()
+    n_removed = len(raw) - len(cleaned)
+
+    X = cleaned[_FEATURES]
+    y = cleaned["price_per_sqm"]
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+    linear = LinearRegression().fit(X_train, y_train)
+    forest = RandomForestRegressor(n_estimators=200, max_depth=4, random_state=42).fit(X_train, y_train)
+
+    linear_pred = linear.predict(X_test)
+    forest_pred = forest.predict(X_test)
+
+    linear_eval = ModelEvaluation(
+        model_name="Linear Regression",
+        r2=r2_score(y_test, linear_pred),
+        mae=mean_absolute_error(y_test, linear_pred),
+        rmse=root_mean_squared_error(y_test, linear_pred),
+        n_train=len(X_train),
+        n_test=len(X_test),
+    )
+    forest_eval = ModelEvaluation(
+        model_name="Random Forest",
+        r2=r2_score(y_test, forest_pred),
+        mae=mean_absolute_error(y_test, forest_pred),
+        rmse=root_mean_squared_error(y_test, forest_pred),
+        n_train=len(X_train),
+        n_test=len(X_test),
+    )
+
+    coefficients = dict(zip(_FEATURES, linear.coef_))
+
+    return TrainedRentModel(
+        linear_model=linear,
+        forest_model=forest,
+        linear_eval=linear_eval,
+        forest_eval=forest_eval,
+        n_removed_as_outliers=n_removed,
+        coefficients=coefficients,
+        test_actual=y_test.to_numpy(),
+        test_predicted_linear=linear_pred,
+    )
+
+
+def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None = None) -> float | None:
+    """EUR/m² prediction for a listing, using the (better-performing) model
+    at call time. Returns None if living_area_sqm is unknown — there's
+    nothing to predict a rate for."""
+    if listing.living_area_sqm is None:
+        return None
+    if trained is None:
+        trained = train()
+
+    era = _era_from_year(listing.year_built)
+    bundesland_avg = AVG_RENT_PER_SQM_BY_BUNDESLAND.get(
+        listing.bundesland or "", AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
+    )
+    features = pd.DataFrame(
+        [
+            {
+                "area_sqm": listing.living_area_sqm,
+                "rooms": listing.rooms or 2.0,
+                "is_altbau": 1 if era == "altbau" else 0,
+                "is_neubau": 1 if era == "neubau" else 0,
+                "bundesland_avg_rent_per_sqm": bundesland_avg,
+                # Unknown at prediction time — ListingData has no district/
+                # coordinates field. See module docstring.
+                "distance_from_center_km": 0.0,
+            }
+        ]
+    )
+    model = trained.forest_model if trained.forest_eval.r2 > trained.linear_eval.r2 else trained.linear_model
+    return max(float(model.predict(features)[0]), 0.0)
+
+
+def _era_from_year(year_built: int | None) -> str | None:
+    if year_built is None:
+        return None
+    if year_built < 1949:
+        return "altbau"
+    if year_built >= 2010:
+        return "neubau"
+    return None

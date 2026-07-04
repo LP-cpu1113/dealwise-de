@@ -18,6 +18,7 @@ from playwright.sync_api import sync_playwright
 
 from core.models import ListingData
 from core.object_check import estimate_market_rent as _fallback_estimate_market_rent
+from phase2.rent_model.model import predict_rent_per_sqm
 from scraping.parser import parse_area, parse_price
 
 _USER_AGENT = (
@@ -54,8 +55,13 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
     """Best-available monthly rent estimate, with a transparent source label:
       1. The listing's own stated rent.
       2. A median from real, current comparable Kleinanzeigen rental
-         listings near the property (same postal code, similar size).
-      3. core.object_check's Bundesland-average / yield-based fallback.
+         listings near the property (same postal code, similar size) — most
+         precise, but needs enough live comps nearby (_MIN_COMPS) to trust.
+      3. phase2/rent_model's hedonic regression (trained on real comps
+         across 12 Bundesländer, see phase2/rent_model/model.py) — used when
+         there aren't enough live comps for tier 2's median, but there's
+         still a living area to predict a rate for.
+      4. core.object_check's Bundesland-average / yield-based fallback.
     """
     if listing.listed_rent:
         return listing.listed_rent, "the listing's own stated rent"
@@ -67,11 +73,31 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
         if rent_per_sqm is not None:
             return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
 
+    if listing.living_area_sqm:
+        predicted_rent_per_sqm = predict_rent_per_sqm(listing)
+        if predicted_rent_per_sqm is not None:
+            return listing.living_area_sqm * predicted_rent_per_sqm, "a trained hedonic regression model"
+
     fallback = _fallback_estimate_market_rent(listing)
     if fallback is None:
         return None, "unknown"
     source = "a Bundesland-average rent/m²" if listing.living_area_sqm else "an assumed rental yield"
     return fallback, source
+
+
+def fetch_raw_comps(plz: str) -> list[tuple[float, float, float | None, str | None]] | None:
+    """(price, area_sqm, rooms, era) tuples for every current Kleinanzeigen
+    rental listing near `plz`, unfiltered by target size/rooms/era — the
+    building block both find_comparable_rent_per_sqm (single-listing
+    estimate) and phase2/rent_model's training data collection use. None if
+    the postal code can't be resolved or the scrape fails."""
+    location_id = _resolve_location_id(plz)
+    if location_id is None:
+        return None
+    try:
+        return _fetch_rental_comps(plz, location_id)
+    except Exception:
+        return None
 
 
 def find_comparable_rent_per_sqm(
@@ -87,13 +113,8 @@ def find_comparable_rent_per_sqm(
     can't be resolved, the scrape fails, or too few comparable listings are
     found (rather than trust a shaky 1-2-listing median).
     """
-    location_id = _resolve_location_id(plz)
-    if location_id is None:
-        return None
-
-    try:
-        comps = _fetch_rental_comps(plz, location_id)
-    except Exception:
+    comps = fetch_raw_comps(plz)
+    if comps is None:
         return None
 
     filtered = [
