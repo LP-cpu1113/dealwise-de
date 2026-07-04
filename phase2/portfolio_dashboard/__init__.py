@@ -1,4 +1,7 @@
-"""Phase 2 — Portfolio Dashboard (placeholder, no logic yet).
+"""Phase 2 — Portfolio Dashboard.
 
-Will aggregate multiple analyzed properties into a single portfolio view.
+Aggregates every property saved from Step 3 into one comparison view
+(pages/7_Portfolio_Dashboard.py). Session-only for now — see
+utils/session_state.py's portfolio helpers; nothing persists across
+browser sessions yet (no database).
 """

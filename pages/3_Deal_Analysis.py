@@ -7,11 +7,14 @@ refinancing risk. Calculation lives in core/deal_analysis.py.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import streamlit as st
 
 from core.deal_analysis import analyze_deal
 from core.rate_calibration import get_live_market_offset
 from llm.explainer import explain_deal_analysis
+from phase2.portfolio_dashboard.models import PortfolioEntry
 from scraping.rent_comps import estimate_rent
 from ui.components import (
     render_explanation_block,
@@ -20,7 +23,7 @@ from ui.components import (
     render_score_gauge,
 )
 from utils.formatting import format_currency
-from utils.session_state import get_buying_power, get_object_check
+from utils.session_state import add_to_portfolio, get_buying_power, get_object_check
 
 st.title("Step 3 — Deal Analysis")
 st.caption("The full picture: score, cash flow, tax, equity, and risk.")
@@ -83,3 +86,22 @@ try:
     render_explanation_block(explain_deal_analysis(result))
 except Exception:
     st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
+
+st.divider()
+st.subheader("Save to Portfolio")
+with st.form("save_to_portfolio_form"):
+    default_label = object_check.listing.location or f"€{format_currency(object_check.listing.purchase_price or 0)} listing"
+    label = st.text_input("Name this property", value=default_label)
+    save_clicked = st.form_submit_button("Add to Portfolio")
+
+if save_clicked:
+    add_to_portfolio(
+        PortfolioEntry(
+            label=label,
+            added_at=datetime.now(timezone.utc),
+            listing=object_check.listing,
+            deal_analysis=result,
+        )
+    )
+    st.success(f"Added \"{label}\" to your portfolio.")
+    st.page_link("pages/7_Portfolio_Dashboard.py", label="→ View Portfolio Dashboard")

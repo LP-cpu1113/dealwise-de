@@ -10,10 +10,12 @@ from __future__ import annotations
 import streamlit as st
 
 from core.models import BuyingPowerResult, ObjectCheckResult, DealAnalysisResult
+from phase2.portfolio_dashboard.models import PortfolioEntry
 
 _BUYING_POWER_KEY = "buying_power_result"
 _OBJECT_CHECK_KEY = "object_check_result"
 _DEAL_ANALYSIS_KEY = "deal_analysis_result"
+_PORTFOLIO_KEY = "portfolio_entries"
 
 
 def get_buying_power() -> BuyingPowerResult | None:
@@ -38,3 +40,17 @@ def get_deal_analysis() -> DealAnalysisResult | None:
 
 def set_deal_analysis(result: DealAnalysisResult) -> None:
     st.session_state[_DEAL_ANALYSIS_KEY] = result
+
+
+def get_portfolio() -> list[PortfolioEntry]:
+    return st.session_state.get(_PORTFOLIO_KEY, [])
+
+
+def add_to_portfolio(entry: PortfolioEntry) -> None:
+    st.session_state.setdefault(_PORTFOLIO_KEY, []).append(entry)
+
+
+def remove_from_portfolio(index: int) -> None:
+    portfolio = st.session_state.get(_PORTFOLIO_KEY, [])
+    if 0 <= index < len(portfolio):
+        portfolio.pop(index)
