@@ -1,8 +1,10 @@
 """Phase 2 — Portfolio Dashboard.
 
 Aggregates every property saved from Step 3 (Deal Analysis) into one
-comparison view — session-only, like the rest of the app's state (see
-utils/session_state.py; nothing here survives a browser refresh yet).
+comparison view. Persisted in SQLite (phase2/portfolio_dashboard/storage.py)
+— unlike Steps 1-3's session_state, this survives a browser refresh or app
+restart (as long as the DB file's path isn't wiped — see core/db.py's
+Railway caveat).
 """
 
 from __future__ import annotations
@@ -16,11 +18,6 @@ from utils.session_state import get_portfolio, remove_from_portfolio
 st.title("Portfolio Dashboard")
 st.caption("Compare every property you've saved from Step 3 — Deal Analysis.")
 
-st.info(
-    "Session-only: this list lives in memory for the current browser session, same as every "
-    "other step in this app. Refreshing or closing the tab clears it — there's no database yet."
-)
-
 portfolio = get_portfolio()
 
 if not portfolio:
@@ -29,15 +26,13 @@ if not portfolio:
     st.page_link("pages/3_Deal_Analysis.py", label="→ Go to Deal Analysis")
     st.stop()
 
-sorted_portfolio = sorted(
-    enumerate(portfolio), key=lambda pair: pair[1].deal_analysis.investment_score.total_score, reverse=True
-)
+sorted_portfolio = sorted(portfolio, key=lambda entry: entry.deal_analysis.investment_score.total_score, reverse=True)
 
 fig = go.Figure()
 fig.add_trace(
     go.Bar(
-        x=[entry.label for _, entry in sorted_portfolio],
-        y=[entry.deal_analysis.investment_score.total_score for _, entry in sorted_portfolio],
+        x=[entry.label for entry in sorted_portfolio],
+        y=[entry.deal_analysis.investment_score.total_score for entry in sorted_portfolio],
         marker=dict(color="#2a78d6"),
     )
 )
@@ -60,16 +55,16 @@ st.table(
             "Refinancing risk": entry.deal_analysis.refinancing_risk,
             "Added": entry.added_at.strftime("%Y-%m-%d %H:%M"),
         }
-        for _, entry in sorted_portfolio
+        for entry in sorted_portfolio
     ]
 )
 
 st.subheader("Manage entries")
-for original_index, entry in sorted_portfolio:
+for entry in sorted_portfolio:
     col1, col2 = st.columns([5, 1])
     with col1:
         st.write(f"**{entry.label}** — score {entry.deal_analysis.investment_score.total_score:.0f}")
     with col2:
-        if st.button("Remove", key=f"remove_{original_index}"):
-            remove_from_portfolio(original_index)
+        if st.button("Remove", key=f"remove_{entry.id}"):
+            remove_from_portfolio(entry.id)
             st.rerun()

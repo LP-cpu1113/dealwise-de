@@ -3,6 +3,10 @@
 Streamlit's multipage apps share one session_state dict; these helpers keep
 every page's read/write of that dict typed and centralized instead of using
 raw string keys scattered across pages/*.py.
+
+The portfolio functions are the one exception: they delegate to
+phase2/portfolio_dashboard/storage.py (SQLite), not session_state, so saved
+properties survive a browser refresh — unlike Steps 1-3's in-progress state.
 """
 
 from __future__ import annotations
@@ -10,12 +14,12 @@ from __future__ import annotations
 import streamlit as st
 
 from core.models import BuyingPowerResult, ObjectCheckResult, DealAnalysisResult
+from phase2.portfolio_dashboard import storage as _portfolio_storage
 from phase2.portfolio_dashboard.models import PortfolioEntry
 
 _BUYING_POWER_KEY = "buying_power_result"
 _OBJECT_CHECK_KEY = "object_check_result"
 _DEAL_ANALYSIS_KEY = "deal_analysis_result"
-_PORTFOLIO_KEY = "portfolio_entries"
 
 
 def get_buying_power() -> BuyingPowerResult | None:
@@ -43,14 +47,12 @@ def set_deal_analysis(result: DealAnalysisResult) -> None:
 
 
 def get_portfolio() -> list[PortfolioEntry]:
-    return st.session_state.get(_PORTFOLIO_KEY, [])
+    return _portfolio_storage.get_all()
 
 
 def add_to_portfolio(entry: PortfolioEntry) -> None:
-    st.session_state.setdefault(_PORTFOLIO_KEY, []).append(entry)
+    _portfolio_storage.add(entry)
 
 
-def remove_from_portfolio(index: int) -> None:
-    portfolio = st.session_state.get(_PORTFOLIO_KEY, [])
-    if 0 <= index < len(portfolio):
-        portfolio.pop(index)
+def remove_from_portfolio(entry_id: int) -> None:
+    _portfolio_storage.remove(entry_id)

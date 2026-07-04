@@ -1,14 +1,21 @@
-from datetime import datetime, timezone
+import pytest
 
 from core.models import DealAnalysisResult, InvestmentScoreBreakdown, ListingData
 from phase2.portfolio_dashboard.models import PortfolioEntry
 from utils.session_state import add_to_portfolio, get_portfolio, remove_from_portfolio
 
 
+@pytest.fixture(autouse=True)
+def isolated_db(tmp_path, monkeypatch):
+    """Each test gets its own throwaway SQLite file, so tests never share
+    state with each other or with a real data/dealwise.db on disk."""
+    monkeypatch.setattr("core.db.DB_PATH", tmp_path / "test.db")
+
+
 def _entry(label: str, score: float = 50.0) -> PortfolioEntry:
     return PortfolioEntry(
         label=label,
-        added_at=datetime.now(timezone.utc),
+        added_at="2026-07-04T12:00:00+00:00",
         listing=ListingData(source_url="test", source_site="manual", purchase_price=300000.0),
         deal_analysis=DealAnalysisResult(
             investment_score=InvestmentScoreBreakdown(
@@ -23,33 +30,41 @@ def _entry(label: str, score: float = 50.0) -> PortfolioEntry:
 
 
 def test_empty_portfolio_by_default():
-    import streamlit as st
-    st.session_state.clear()
     assert get_portfolio() == []
 
 
 def test_add_and_get_portfolio():
-    import streamlit as st
-    st.session_state.clear()
     add_to_portfolio(_entry("Property A"))
     add_to_portfolio(_entry("Property B"))
     portfolio = get_portfolio()
     assert [e.label for e in portfolio] == ["Property A", "Property B"]
 
 
+def test_added_entries_get_an_id_assigned():
+    add_to_portfolio(_entry("Property A"))
+    portfolio = get_portfolio()
+    assert portfolio[0].id is not None
+
+
 def test_remove_from_portfolio():
-    import streamlit as st
-    st.session_state.clear()
     add_to_portfolio(_entry("Property A"))
     add_to_portfolio(_entry("Property B"))
-    remove_from_portfolio(0)
     portfolio = get_portfolio()
-    assert [e.label for e in portfolio] == ["Property B"]
+    remove_from_portfolio(portfolio[0].id)
+    remaining = get_portfolio()
+    assert [e.label for e in remaining] == ["Property B"]
 
 
-def test_remove_out_of_range_index_is_a_no_op():
-    import streamlit as st
-    st.session_state.clear()
+def test_remove_unknown_id_is_a_no_op():
     add_to_portfolio(_entry("Property A"))
-    remove_from_portfolio(5)
+    remove_from_portfolio(999999)
     assert len(get_portfolio()) == 1
+
+
+def test_portfolio_persists_across_separate_reads():
+    """Simulates surviving a browser refresh: a fresh get_portfolio() call
+    (a new SQLite connection under the hood) still sees prior writes."""
+    add_to_portfolio(_entry("Property A"))
+    first_read = get_portfolio()
+    second_read = get_portfolio()
+    assert [e.label for e in first_read] == [e.label for e in second_read] == ["Property A"]

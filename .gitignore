@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# DealWise local SQLite persistence (see core/db.py)
+/data/
