@@ -8,12 +8,17 @@ phase2/rate_forecast/forecasting.py for the method and why it was chosen.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast, forecast_interval
+
+_SHOCK_FORECAST_ORIGIN = date(2021, 12, 1)   # last month before the 2022 ECB hiking cycle began
+_SHOCK_WINDOW_END = date(2023, 1, 1)
 
 st.title("Mortgage Rate Forecast")
 st.caption("Holt's linear trend method on the MFI-Zinsstatistik (2003-present), with a walk-forward backtest.")
@@ -84,3 +89,49 @@ st.table(
         for m, v, b in zip(future_months, fc_values, fc_band)
     ]
 )
+
+st.subheader("Historical stress test: the 2022 rate shock")
+st.caption(
+    "Not a hypothetical — this is what this exact method would actually have forecast in the past, "
+    "against what actually happened. Trend extrapolation has no way to see a coming central-bank "
+    "policy shift; this is what that failure mode looks like in real numbers."
+)
+
+if months[0] <= _SHOCK_FORECAST_ORIGIN and months[-1] >= _SHOCK_WINDOW_END:
+    pre_shock_values = [v for m, v in zip(months, values) if m <= _SHOCK_FORECAST_ORIGIN]
+    shock_actual = [(m, v) for m, v in zip(months, values) if _SHOCK_FORECAST_ORIGIN < m <= _SHOCK_WINDOW_END]
+
+    shock_fit = fit_holt(pre_shock_values)
+    shock_forecast = forecast(shock_fit, periods_ahead=len(shock_actual))
+    shock_months = [m for m, _ in shock_actual]
+    shock_actual_values = [v for _, v in shock_actual]
+    errors = [a - f for a, f in zip(shock_actual_values, shock_forecast)]
+    max_error = max(errors, key=abs)
+
+    stress_fig = go.Figure()
+    stress_fig.add_trace(
+        go.Scatter(
+            x=[m for m in months if m <= _SHOCK_FORECAST_ORIGIN],
+            y=pre_shock_values, mode="lines", name="History used for this forecast", line=dict(color="#8a8985", width=2),
+        )
+    )
+    stress_fig.add_trace(
+        go.Scatter(
+            x=[_SHOCK_FORECAST_ORIGIN, *shock_months], y=[pre_shock_values[-1], *shock_forecast],
+            mode="lines", name="What Holt's forecast from Dec 2021", line=dict(color="#eb6834", width=2, dash="dash"),
+        )
+    )
+    stress_fig.add_trace(
+        go.Scatter(
+            x=[_SHOCK_FORECAST_ORIGIN, *shock_months], y=[pre_shock_values[-1], *shock_actual_values],
+            mode="lines", name="What actually happened", line=dict(color="#d03b3b", width=2),
+        )
+    )
+    stress_fig.update_layout(
+        yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=400,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02),
+    )
+    st.plotly_chart(stress_fig, use_container_width=True)
+    st.metric("Largest forecast error during the 2022 shock", f"{max_error:+.2f} pp")
+else:
+    st.info("Not enough history in this band to run the 2022 stress test.")
