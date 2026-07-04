@@ -53,7 +53,12 @@ with col1:
         "Existing loan payments (€/month)",
         min_value=0.0,
         step=50.0,
-        help="Car loans, personal loans, student loans, and any other credit you're already paying off.",
+        help=(
+            "Any credit you're already paying off: your current home loan (if you own where you "
+            "live now and still pay a mortgage on it), rent for your current home (it stops once "
+            "you buy, but reduces what you can afford until then), car loan/leasing, personal "
+            "loans, student loans, etc."
+        ),
     )
     other_monthly_expenses = st.number_input(
         "Other regular monthly expenses (€/month)",
