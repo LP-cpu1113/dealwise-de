@@ -56,11 +56,13 @@ def analyze_deal(
     purchase_price = listing.purchase_price
     living_area = listing.living_area_sqm or 0.0
 
-    available_equity = max(buying_power.available_savings - object_check.purchase_costs.total_purchase_costs, 0.0)
+    available_equity = max(
+        buying_power.total_available_equity - object_check.purchase_costs.total_purchase_costs, 0.0
+    )
     loan_amount = max(purchase_price - available_equity, 0.0)
     ltv_tier = calculate_bankability(purchase_price, available_equity)
 
-    interest_rate = ASSUMED_INTEREST_RATES[buying_power.fixed_rate_term_years]
+    interest_rate = ASSUMED_INTEREST_RATES[buying_power.fixed_rate_term_years][ltv_tier]
     monthly_mortgage_payment = loan_amount * (buying_power.tilgung_rate + interest_rate) / 12
     mortgage_interest_year1 = loan_amount * interest_rate
 
@@ -168,12 +170,8 @@ def calculate_investment_score(scores: dict[str, float]) -> InvestmentScoreBreak
 
 # ── Financing / bankability ────────────────────────────────────────────────────
 
-def calculate_bankability(purchase_price: float, available_equity: float) -> int:
-    """Returns likely LTV tier: 80 / 90 / 100 / 110, based on how much of the
-    purchase price is covered by the buyer's own equity."""
-    if purchase_price <= 0:
-        return 110
-    loan_ratio = 1 - available_equity / purchase_price
+def ltv_tier_from_ratio(loan_ratio: float) -> int:
+    """Maps a loan-to-value ratio to the bank's pricing tier: 80 / 90 / 100 / 110."""
     if loan_ratio <= 0.80:
         return 80
     if loan_ratio <= 0.90:
@@ -181,6 +179,15 @@ def calculate_bankability(purchase_price: float, available_equity: float) -> int
     if loan_ratio <= 1.00:
         return 100
     return 110
+
+
+def calculate_bankability(purchase_price: float, available_equity: float) -> int:
+    """Returns likely LTV tier: 80 / 90 / 100 / 110, based on how much of the
+    purchase price is covered by the buyer's own equity."""
+    if purchase_price <= 0:
+        return 110
+    loan_ratio = 1 - available_equity / purchase_price
+    return ltv_tier_from_ratio(loan_ratio)
 
 
 # ── Cash flow, tax, equity, risk ───────────────────────────────────────────────

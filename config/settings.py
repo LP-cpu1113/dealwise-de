@@ -38,14 +38,21 @@ NOTARY_RATE = 0.015        # ~1.5% of purchase price
 MAKLER_RATE = 0.0357       # 3.57% incl. VAT (buyer share, where applicable)
 
 # ── Mortgage assumptions ──────────────────────────────────────────────────────
-# Placeholder market rates, not live data. Phase 2's bank rate comparison table
-# (phase2/bank_comparison) is meant to replace this with real per-bank rates.
-ASSUMED_INTEREST_RATES: dict[int, float] = {
-    10: 0.032,
-    15: 0.034,
-    20: 0.036,
-    25: 0.0375,
-    30: 0.039,
+# Effective annual rate by fixed-rate term and LTV tier (Beleihungsauslauf).
+# The 80% column is a real, verbatim-verified market rate: Finanztip.de,
+# 2026-07-01 (see phase2/mortgage_rates for the Bundesbank long-run series).
+# The 90/100/110 columns are NOT directly quoted from one table — they're the
+# 80% rate plus a premium picked from the middle of the surcharge ranges
+# reported across multiple market sources (Interhyp, general Bauzinsen
+# coverage): +0.1-0.3pp for 90%, +0.3-0.8pp for 100%, +0.8-1.5pp for a
+# 110% (Kaufpreis + Nebenkosten) loan. Revisit with a single-source table if
+# more precision is needed.
+ASSUMED_INTEREST_RATES: dict[int, dict[int, float]] = {
+    10: {80: 0.038, 90: 0.040, 100: 0.043, 110: 0.047},
+    15: {80: 0.041, 90: 0.043, 100: 0.046, 110: 0.050},
+    20: {80: 0.043, 90: 0.045, 100: 0.048, 110: 0.052},
+    25: {80: 0.044, 90: 0.046, 100: 0.049, 110: 0.053},
+    30: {80: 0.045, 90: 0.047, 100: 0.050, 110: 0.054},
 }
 SEARCH_RANGE_LOWER_FRACTION = 0.85  # recommended search range = [85% of max safe price, max safe price]
 

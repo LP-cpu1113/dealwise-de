@@ -1,4 +1,6 @@
-"""Phase 2 — Historical mortgage rate chart (placeholder, no logic yet).
+"""Phase 2 — Historical mortgage rate chart.
 
-Will chart German mortgage interest rates from 1967-2026.
+Real data from the Bundesbank's MFI-Zinsstatistik (2003-present). See
+fetcher.py for why this doesn't reach back to 1967 and why there's no
+15/20/25/30-year breakdown (neither exists in official German statistics).
 """

@@ -16,6 +16,7 @@ class BuyingPowerInputs(BaseModel):
     partner_net_salary: float | None = None
     existing_loan_payments: float = 0.0
     available_savings: float = 0.0
+    equity_from_other_properties: float = 0.0  # e.g. via Nachbeleihung on an already-owned property
     max_monthly_topup: float = 0.0       # 0 / 200 / 500 EUR
     fixed_rate_term_years: int = 10       # 10 / 15 / 20 / 25 / 30
     tilgung_rate: float = 0.02            # 1% / 2% / 3%
@@ -30,7 +31,8 @@ class BuyingPowerResult(BaseModel):
 
     # Carried forward from BuyingPowerInputs so Step 3 (Deal Analysis) can
     # reuse the same mortgage assumptions without re-reading Step 1's form.
-    available_savings: float
+    # total_available_equity = available_savings + equity_from_other_properties.
+    total_available_equity: float
     tilgung_rate: float
     fixed_rate_term_years: int
 

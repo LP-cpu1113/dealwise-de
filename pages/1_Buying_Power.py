@@ -26,9 +26,27 @@ with st.form("buying_power_form"):
 
     with col1:
         net_monthly_salary = st.number_input("Your net monthly salary (€)", min_value=0.0, step=100.0)
+        gross_monthly_salary = st.number_input(
+            "Your gross monthly salary (€, optional)",
+            min_value=0.0,
+            step=100.0,
+            help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
+        )
         partner_net_salary = st.number_input("Partner net monthly salary (€, optional)", min_value=0.0, step=100.0)
+        partner_gross_salary = st.number_input("Partner gross monthly salary (€, optional)", min_value=0.0, step=100.0)
         existing_loan_payments = st.number_input("Existing loan payments per month (€)", min_value=0.0, step=50.0)
         available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
+        equity_from_other_properties = st.number_input(
+            "Equity available from other properties you own (€)",
+            min_value=0.0,
+            step=1000.0,
+            help=(
+                "Already own property with paid-down or appreciated equity? "
+                "German banks let you use it as extra collateral for a new "
+                "purchase via a second mortgage (Nachbeleihung) — enter that "
+                "usable amount here, on top of your cash savings above."
+            ),
+        )
 
     with col2:
         max_monthly_topup = st.select_slider("Max monthly top-up you're willing to pay", options=[0, 200, 500])
@@ -45,6 +63,7 @@ if submitted:
         partner_net_salary=partner_net_salary or None,
         existing_loan_payments=existing_loan_payments,
         available_savings=available_savings,
+        equity_from_other_properties=equity_from_other_properties,
         max_monthly_topup=max_monthly_topup,
         fixed_rate_term_years=fixed_rate_term_years,
         tilgung_rate=tilgung_rate,
@@ -65,6 +84,18 @@ if submitted:
         f"Recommended search range: "
         f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
     )
+
+    total_gross = gross_monthly_salary + partner_gross_salary
+    total_net = net_monthly_salary + partner_net_salary
+    if total_gross > 0:
+        if total_gross >= total_net:
+            effective_tax_rate = 1 - total_net / total_gross
+            st.caption(
+                f"Effective tax/deduction rate: **{effective_tax_rate:.1%}** "
+                f"({format_currency(total_net)} net / {format_currency(total_gross)} gross, combined monthly)"
+            )
+        else:
+            st.caption("Gross salary entered is lower than net — check your numbers to see the effective tax rate.")
 
     try:
         render_explanation_block(explain_buying_power(result))
