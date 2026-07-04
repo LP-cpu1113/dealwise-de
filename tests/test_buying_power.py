@@ -24,7 +24,7 @@ def test_basic_case_matches_hand_calculation():
     assert result.recommended_search_max == 317200
     assert result.recommended_search_min == 317200 * 0.85
     assert result.total_monthly_expenses == 200
-    assert result.max_affordable_monthly_payment == 1155
+    assert result.monthly_payment_for_max_loan == 1155
 
 
 def test_other_monthly_expenses_reduce_loan_capacity():
@@ -37,7 +37,7 @@ def test_other_monthly_expenses_reduce_loan_capacity():
 
     assert with_expenses.total_monthly_expenses == no_expenses.total_monthly_expenses + 500
     assert with_expenses.bank_likely_limit < no_expenses.bank_likely_limit
-    assert with_expenses.max_affordable_monthly_payment < no_expenses.max_affordable_monthly_payment
+    assert with_expenses.monthly_payment_for_max_loan < no_expenses.monthly_payment_for_max_loan
 
 
 def test_partner_income_is_combined():

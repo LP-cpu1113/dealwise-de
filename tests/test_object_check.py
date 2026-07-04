@@ -15,7 +15,7 @@ def _buying_power(**overrides) -> BuyingPowerResult:
         max_safe_price=370000,
         recommended_search_min=314500,
         recommended_search_max=370000,
-        max_affordable_monthly_payment=1155,
+        monthly_payment_for_max_loan=1155,
         total_monthly_expenses=200,
         remaining_balance_at_refinancing=300000,
         total_available_equity=40000,

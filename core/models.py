@@ -38,7 +38,7 @@ class BuyingPowerResult(BaseModel):
     recommended_search_max: float
 
     # Secondary, smaller-displayed numbers — see pages/1_Buying_Power.py.
-    max_affordable_monthly_payment: float   # computed from income minus every real expense, not user-picked
+    monthly_payment_for_max_loan: float     # what you'd actually pay/month for bank_likely_limit, computed forward from it
     total_monthly_expenses: float           # auto-summed: existing loans + other expenses + other property's loan payment
     remaining_balance_at_refinancing: float  # loan balance left when the fixed-rate term ends (Anschlussfinanzierung)
 

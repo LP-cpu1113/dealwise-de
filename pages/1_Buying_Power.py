@@ -112,26 +112,20 @@ if submitted:
     set_buying_power(result)
 
     st.divider()
-    render_metric_row(
-        {
-            "Bank likely limit (loan)": format_currency(result.bank_likely_limit),
-            "Max safe price (loan + equity)": format_currency(result.max_safe_price),
-        }
-    )
+    render_metric_row({"Bank likely limit (loan)": format_currency(result.bank_likely_limit)})
     st.caption(
         f"Recommended search range: "
         f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
     )
+    st.caption(f"Estimated monthly payment for that loan: {format_currency(result.monthly_payment_for_max_loan)}")
 
-    st.markdown("###### Smaller details behind the numbers above")
-    detail_col1, detail_col2, detail_col3 = st.columns(3)
-    detail_col1.metric("Max affordable monthly payment", format_currency(result.max_affordable_monthly_payment))
-    detail_col2.metric("Total monthly expenses counted", format_currency(result.total_monthly_expenses))
-    detail_col3.metric(
-        f"Remaining balance after {result.fixed_rate_term_years}y",
-        format_currency(result.remaining_balance_at_refinancing),
-        help="What's left to refinance (Anschlussfinanzierung) once the fixed-rate term ends, at whatever rate is available then.",
-    )
+    with st.expander("More details"):
+        st.caption(f"Max safe price (loan + equity): {format_currency(result.max_safe_price)}")
+        st.caption(f"Total monthly expenses counted: {format_currency(result.total_monthly_expenses)}")
+        st.caption(
+            f"Remaining balance after {result.fixed_rate_term_years}y (what's left to refinance via "
+            f"Anschlussfinanzierung): {format_currency(result.remaining_balance_at_refinancing)}"
+        )
 
     live_offset = get_live_market_offset()
     if live_offset is not None:

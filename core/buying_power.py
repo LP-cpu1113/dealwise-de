@@ -29,33 +29,40 @@ def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
       2. Subtract every real monthly expense: existing loans, general
          living costs, and the other property's own loan payment (its
          value/remaining-loan don't belong here — those feed equity below).
-      3. Apply the 35% affordability rule to what's left -> max affordable
-         monthly mortgage payment. This is a safety margin on top of real
-         expenses, not a substitute for tracking them.
-      4. Apply the 110x total-income rule -> hard loan cap.
-      5. Convert the affordable monthly payment into a loan amount via the
-         annuity formula, using the calibrated rate for the chosen
-         fixed-rate term and Tilgung rate.
+      3. Apply the 35% affordability rule to what's left -> a ceiling on
+         the monthly mortgage payment, used only to size the loan below
+         (never shown directly — see monthly_payment_for_max_loan instead).
+      4. Apply the 110x total-income rule -> hard loan cap. This can bind
+         *below* what step 3's ceiling would otherwise allow.
+      5. Convert that ceiling into a loan amount via the annuity formula,
+         using the calibrated rate for the chosen fixed-rate term and
+         Tilgung rate.
       6. Usable equity = cash savings + whatever of the other property's
          value isn't already tied up in its own remaining loan, capped at
          NACHBELEIHUNG_LTV_CAP (a bank won't lend against 100% of it).
 
     "Bank likely limit" is the loan only (what the bank would lend). "Max
     safe price" is the total property price — loan + total usable equity.
+    monthly_payment_for_max_loan is computed FROM that final loan (via the
+    annuity formula, forward), not the other way around — so it reflects
+    what you'd actually pay even when the 110x income cap binds below the
+    35%-affordability ceiling, rather than a theoretical number that might
+    not apply to the loan actually offered.
     """
     total_income = _combine_income(inputs)
     total_expenses = _combine_expenses(inputs)
     disposable_income = max(total_income - total_expenses, 0.0)
-    max_affordable_monthly_payment = disposable_income * AFFORDABILITY_RATIO
+    affordability_ceiling = disposable_income * AFFORDABILITY_RATIO
 
     income_cap = total_income * MAX_LOAN_MULTIPLIER
     total_equity = inputs.available_savings + _usable_equity_from_other_property(inputs)
 
     loan, rate_used = _solve_loan_amount(
-        max_affordable_monthly_payment, inputs.tilgung_rate, inputs.fixed_rate_term_years, total_equity, income_cap
+        affordability_ceiling, inputs.tilgung_rate, inputs.fixed_rate_term_years, total_equity, income_cap
     )
 
     max_safe_price = loan + total_equity
+    monthly_payment_for_max_loan = loan * (inputs.tilgung_rate + rate_used) / 12
     remaining_balance = _remaining_balance(loan, inputs.tilgung_rate, rate_used, inputs.fixed_rate_term_years * 12)
 
     return BuyingPowerResult(
@@ -63,7 +70,7 @@ def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
         max_safe_price=max_safe_price,
         recommended_search_min=max_safe_price * SEARCH_RANGE_LOWER_FRACTION,
         recommended_search_max=max_safe_price,
-        max_affordable_monthly_payment=max_affordable_monthly_payment,
+        monthly_payment_for_max_loan=monthly_payment_for_max_loan,
         total_monthly_expenses=total_expenses,
         remaining_balance_at_refinancing=remaining_balance,
         total_available_equity=total_equity,
