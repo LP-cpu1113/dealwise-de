@@ -56,6 +56,10 @@ with col1:
     )
 
     current_rent = 0.0
+    current_home_value = 0.0
+    current_home_remaining_loan = 0.0
+    current_home_loan_payment = 0.0
+
     if housing_situation == "Renting":
         current_rent = st.number_input(
             "Current rent (€/month)",
@@ -63,22 +67,38 @@ with col1:
             step=50.0,
             help="What you pay in rent now. Not debt, but it reduces what you can afford until the purchase replaces it.",
         )
-
-    loan_label = (
-        "Current home mortgage + any other loans/credit (€/month)"
-        if housing_situation == "Own it — still paying a mortgage"
-        else "Existing loan/credit payments (€/month)"
-    )
-    existing_loan_payments = st.number_input(
-        loan_label,
-        min_value=0.0,
-        step=50.0,
-        help=(
-            "Actual debt you're paying off: an existing mortgage on your current home (if that's "
-            "your situation above), car loan or leasing, consumer credit (Verbraucherkredit), "
-            "personal loans, student loans, etc."
-        ),
-    )
+        existing_loan_payments = st.number_input(
+            "Other existing loan/credit payments (€/month)",
+            min_value=0.0,
+            step=50.0,
+            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc.",
+        )
+    elif housing_situation == "Own it — still paying a mortgage":
+        st.caption(
+            "Same idea as an investment property below — value and remaining loan tell you how "
+            "much equity is actually unlocked (Nachbeleihung), not just the monthly payment."
+        )
+        home_col1, home_col2 = st.columns(2)
+        with home_col1:
+            current_home_value = st.number_input("Current home's market value (€)", min_value=0.0, step=5000.0)
+            current_home_remaining_loan = st.number_input("Remaining mortgage balance (€)", min_value=0.0, step=5000.0)
+        with home_col2:
+            current_home_loan_payment = st.number_input(
+                "Monthly mortgage payment (€/month)", min_value=0.0, step=50.0
+            )
+        existing_loan_payments = st.number_input(
+            "Other existing loan/credit payments (€/month)",
+            min_value=0.0,
+            step=50.0,
+            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc. — not the mortgage above.",
+        )
+    else:
+        existing_loan_payments = st.number_input(
+            "Existing loan/credit payments (€/month)",
+            min_value=0.0,
+            step=50.0,
+            help="Car loan/leasing, consumer credit (Verbraucherkredit), personal loans, student loans, etc.",
+        )
     other_monthly_expenses = st.number_input(
         "Other regular monthly expenses (€/month)",
         min_value=0.0,
@@ -91,6 +111,7 @@ with col1:
             "additional adult, +~250€ per child — enter your own real total, not these placeholders)."
         ),
     )
+    st.markdown("**Savings**")
     available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
 
 with col2:
@@ -155,6 +176,18 @@ if submitted:
         )
         for pid in st.session_state.other_property_ids
     ]
+    if housing_situation == "Own it — still paying a mortgage":
+        # No rental_income: you live in it, it's not rented out — but its
+        # value/remaining_loan still unlock equity via Nachbeleihung exactly
+        # like any other owned property, and its payment is still an expense.
+        other_properties.append(
+            OtherProperty(
+                value=current_home_value,
+                remaining_loan=current_home_remaining_loan,
+                loan_payment=current_home_loan_payment,
+                rental_income=0.0,
+            )
+        )
 
     inputs = BuyingPowerInputs(
         net_monthly_salary=net_monthly_salary,
