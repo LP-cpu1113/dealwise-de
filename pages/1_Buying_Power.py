@@ -3,6 +3,11 @@
 Collects income/expenses/mortgage preferences and shows how much property
 the user can safely finance. Calculation lives in core/buying_power.py —
 this page is presentation only.
+
+No st.form here: the "add another property" section needs its own
+add/remove buttons, which Streamlit doesn't allow inside a form, so the
+whole page uses plain reactive widgets with an ordinary "Calculate" button
+instead of a form_submit_button.
 """
 
 from __future__ import annotations
@@ -22,11 +27,65 @@ st.set_page_config(page_title="Buying Power — DealWise", page_icon="🏠", lay
 st.title("Step 1 — Buying Power")
 st.caption("How much can you safely finance?")
 
-# ── Other investment properties — dynamic list, lives outside the form below
-# since add/remove buttons can't be used inside an st.form. ──────────────────
-
 st.session_state.setdefault("other_property_ids", [])
 st.session_state.setdefault("next_property_id", 0)
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.markdown("**Income**")
+    net_monthly_salary = st.number_input("Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0)
+    gross_monthly_salary = st.number_input(
+        "Your gross monthly salary — before taxes (€, optional)",
+        min_value=0.0,
+        step=100.0,
+        help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
+    )
+    partner_net_salary = st.number_input(
+        "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0
+    )
+    partner_gross_salary = st.number_input(
+        "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0
+    )
+
+    st.markdown("**Monthly expenses**")
+    existing_loan_payments = st.number_input(
+        "Existing loan payments (€/month)",
+        min_value=0.0,
+        step=50.0,
+        help="Car loans, personal loans, student loans, and any other credit you're already paying off.",
+    )
+    other_monthly_expenses = st.number_input(
+        "Other regular monthly expenses (€/month)",
+        min_value=0.0,
+        step=50.0,
+        help=(
+            "Everything else that reduces what's left for a mortgage payment: insurance "
+            "(Versicherungen), subscriptions, typical living costs, transport/car costs, etc."
+        ),
+    )
+    available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
+
+with col2:
+    st.markdown("**Mortgage parameters**")
+    fixed_rate_term_years = st.select_slider(
+        "Fixed rate term (years)", options=[10, 15, 20, 25, 30], value=10,
+        help="Shorter terms get the lowest rate (see Bank Comparison) and the biggest loan today — but leave more outstanding to refinance later.",
+    )
+    tilgung_rate = st.number_input(
+        "Tilgung rate (%)",
+        min_value=1.0,
+        max_value=4.0,
+        value=1.0,
+        step=0.1,
+        format="%.1f",
+        help="Annual amortization rate, e.g. 2.2%. Starts at the minimum (1.0%), since a lower "
+        "Tilgung rate leaves more of each payment for interest, supporting the biggest loan.",
+    ) / 100
+
+st.divider()
+
+# ── Other investment properties — right before Calculate, not up top ────────
 
 st.markdown("**Do you own other investment properties?**")
 st.caption(
@@ -54,66 +113,7 @@ if st.button("+ Add another property"):
     st.session_state.next_property_id += 1
     st.rerun()
 
-st.divider()
-
-# ── Main form ─────────────────────────────────────────────────────────────────
-
-with st.form("buying_power_form"):
-    col1, col2 = st.columns(2)
-
-    with col1:
-        st.markdown("**Income**")
-        net_monthly_salary = st.number_input(
-            "Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0
-        )
-        gross_monthly_salary = st.number_input(
-            "Your gross monthly salary — before taxes (€, optional)",
-            min_value=0.0,
-            step=100.0,
-            help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
-        )
-        partner_net_salary = st.number_input(
-            "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0
-        )
-        partner_gross_salary = st.number_input(
-            "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0
-        )
-
-        st.markdown("**Monthly expenses**")
-        existing_loan_payments = st.number_input(
-            "Existing loan payments (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help="Car loans, personal loans, student loans, and any other credit you're already paying off.",
-        )
-        other_monthly_expenses = st.number_input(
-            "Other regular monthly expenses (€/month)",
-            min_value=0.0,
-            step=50.0,
-            help=(
-                "Everything else that reduces what's left for a mortgage payment: insurance "
-                "(Versicherungen), subscriptions, typical living costs, transport/car costs, etc."
-            ),
-        )
-        available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
-
-    with col2:
-        st.markdown("**Mortgage parameters**")
-        fixed_rate_term_years = st.select_slider(
-            "Fixed rate term (years)", options=[10, 15, 20, 25, 30], value=10,
-            help="Shorter terms get the lowest rate (see Bank Comparison) and the biggest loan today — but leave more outstanding to refinance later.",
-        )
-        tilgung_rate = st.number_input(
-            "Tilgung rate (%)",
-            min_value=1.0,
-            max_value=4.0,
-            value=2.0,
-            step=0.1,
-            format="%.1f",
-            help="Annual amortization rate, e.g. 2.2%.",
-        ) / 100
-
-    submitted = st.form_submit_button("Calculate my buying power", type="primary")
+submitted = st.button("Calculate my buying power", type="primary")
 
 # ── Result ──────────────────────────────────────────────────────────────────
 
