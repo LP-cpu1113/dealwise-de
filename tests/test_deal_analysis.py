@@ -99,7 +99,10 @@ def test_analyze_deal_end_to_end_with_known_listing():
         location="Berlin", hausgeld=356.0,
     )
     buying_power = _buying_power()
-    costs = PurchaseCosts(grunderwerbsteuer=15345.0, notary_costs=4185.0, makler_costs=9960.3, total_purchase_costs=29490.3)
+    costs = PurchaseCosts(
+        grunderwerbsteuer=15345.0, notary_costs=2790.0, grundbuch_costs=1395.0, makler_costs=9960.3,
+        total_purchase_costs=29490.3,
+    )
     object_check = ObjectCheckResult(listing=listing, purchase_costs=costs, verdict="possible")
 
     result = analyze_deal(listing, object_check, buying_power, monthly_rent=930.0)

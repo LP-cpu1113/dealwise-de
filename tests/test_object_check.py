@@ -30,10 +30,11 @@ def test_estimate_purchase_costs_known_bundesland():
     costs = estimate_purchase_costs(279000.0, "Berlin")
 
     assert costs.grunderwerbsteuer == pytest.approx(279000 * 0.06)
-    assert costs.notary_costs == pytest.approx(279000 * 0.015)
+    assert costs.notary_costs == pytest.approx(279000 * 0.01)
+    assert costs.grundbuch_costs == pytest.approx(279000 * 0.005)
     assert costs.makler_costs == pytest.approx(279000 * 0.0357)
     assert costs.total_purchase_costs == pytest.approx(
-        costs.grunderwerbsteuer + costs.notary_costs + costs.makler_costs
+        costs.grunderwerbsteuer + costs.notary_costs + costs.grundbuch_costs + costs.makler_costs
     )
 
 

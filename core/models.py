@@ -73,6 +73,7 @@ class ListingData(BaseModel):
 class PurchaseCosts(BaseModel):
     grunderwerbsteuer: float
     notary_costs: float
+    grundbuch_costs: float     # land registry entry (Grundbucheintragung) — separate from the notary's own fee
     makler_costs: float
     total_purchase_costs: float
 

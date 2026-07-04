@@ -10,6 +10,7 @@ from config.settings import (
     ASSUMED_GROSS_YIELD,
     AVG_RENT_PER_SQM_BY_BUNDESLAND,
     BORDERLINE_OVERAGE_FRACTION,
+    GRUNDBUCH_RATE,
     GRUNDERWERBSTEUER_RATES,
     MAKLER_RATE,
     NOTARY_RATE,
@@ -42,7 +43,10 @@ def check_object(listing: ListingData, buying_power: BuyingPowerResult) -> Objec
 
 def estimate_purchase_costs(purchase_price: float, bundesland: str | None) -> PurchaseCosts:
     """Grunderwerbsteuer (state-dependent, see settings.GRUNDERWERBSTEUER_RATES)
-    + notary costs (settings.NOTARY_RATE) + Makler costs (settings.MAKLER_RATE).
+    + notary costs (settings.NOTARY_RATE) + land registry entry
+    (settings.GRUNDBUCH_RATE — a separate fee from the notary's own, for
+    registering the ownership transfer in the Grundbuch) + Makler costs
+    (settings.MAKLER_RATE).
 
     Falls back to the national-average Grunderwerbsteuer rate when the
     listing's Bundesland isn't known (most scraped listings only give a city
@@ -52,13 +56,15 @@ def estimate_purchase_costs(purchase_price: float, bundesland: str | None) -> Pu
 
     grunderwerbsteuer = purchase_price * rate
     notary_costs = purchase_price * NOTARY_RATE
+    grundbuch_costs = purchase_price * GRUNDBUCH_RATE
     makler_costs = purchase_price * MAKLER_RATE
 
     return PurchaseCosts(
         grunderwerbsteuer=grunderwerbsteuer,
         notary_costs=notary_costs,
+        grundbuch_costs=grundbuch_costs,
         makler_costs=makler_costs,
-        total_purchase_costs=grunderwerbsteuer + notary_costs + makler_costs,
+        total_purchase_costs=grunderwerbsteuer + notary_costs + grundbuch_costs + makler_costs,
     )
 
 

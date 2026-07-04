@@ -36,7 +36,12 @@ GRUNDERWERBSTEUER_RATES: dict[str, float] = {
     "Thüringen": 0.065,
     "default": 0.055,
 }
-NOTARY_RATE = 0.015        # ~1.5% of purchase price
+# Notary + Grundbuch combined are widely quoted as ~1.5% (Check24: a real
+# 300k EUR example breaks down to Notarkosten 3,023 EUR / 1.01% and
+# Grundbuchkosten 1,588 EUR / 0.53%, summing to ~1.5%) — split into the two
+# real components below instead of lumping both under "Notary".
+NOTARY_RATE = 0.01         # ~1.0% of purchase price — the notary's own fee alone
+GRUNDBUCH_RATE = 0.005     # ~0.5% of purchase price — land registry entry (Grundbucheintragung), separate from the notary's own fee
 MAKLER_RATE = 0.0357       # 3.57% incl. VAT (buyer share, where applicable)
 
 # ── Mortgage assumptions ──────────────────────────────────────────────────────

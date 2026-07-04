@@ -13,8 +13,10 @@ import streamlit as st
 from config.settings import GRUNDERWERBSTEUER_RATES
 from core.models import ListingData
 from core.object_check import check_object
+from core.plz_bundesland import bundesland_from_plz
 from llm.explainer import explain_object_check
 from scraping import ScrapingFailed, get_listing
+from scraping.rent_comps import extract_plz
 from ui.components import render_explanation_block, render_metric_row, render_verdict_badge
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, set_object_check
@@ -39,11 +41,7 @@ if buying_power is None:
 
 # ── URL input + scrape ────────────────────────────────────────────────────────
 
-url = st.text_input("Listing URL (Kleinanzeigen.de, Immowelt, or ImmoScout24)")
-bundesland_choice = st.selectbox(
-    "Bundesland (for accurate Grunderwerbsteuer — scraped listings only give city/postal code)",
-    BUNDESLAND_OPTIONS,
-)
+url = st.text_input("Listing URL")
 scrape_clicked = st.button("Analyze listing", type="primary")
 
 listing: ListingData | None = None
@@ -88,8 +86,21 @@ with st.expander("Enter listing details manually", expanded=listing is None and 
 # ── Result ──────────────────────────────────────────────────────────────────
 
 if listing is not None:
-    if bundesland_choice != "Unknown (use national average)":
-        listing = listing.model_copy(update={"bundesland": bundesland_choice})
+    detected_plz = extract_plz(listing.location)
+    detected_bundesland = bundesland_from_plz(detected_plz) if detected_plz else None
+    if detected_bundesland:
+        listing = listing.model_copy(update={"bundesland": detected_bundesland})
+        st.caption(f"Bundesland detected from postal code {detected_plz}: **{detected_bundesland}**")
+    else:
+        st.caption("Couldn't detect Bundesland from the listing's location — pick it manually for accurate Grunderwerbsteuer.")
+
+    bundesland_override = st.selectbox(
+        "Bundesland (override if the detection above is wrong or missing)",
+        BUNDESLAND_OPTIONS,
+        index=(BUNDESLAND_OPTIONS.index(detected_bundesland) if detected_bundesland in BUNDESLAND_OPTIONS else 0),
+    )
+    if bundesland_override != "Unknown (use national average)":
+        listing = listing.model_copy(update={"bundesland": bundesland_override})
 
     try:
         result = check_object(listing, buying_power)
@@ -97,14 +108,32 @@ if listing is not None:
 
         st.divider()
         render_verdict_badge(result.verdict)
+
+        st.subheader("Listing")
+        render_metric_row(
+            {
+                "Purchase price": format_currency(listing.purchase_price or 0),
+                "Living area": f"{listing.living_area_sqm:.0f} m²" if listing.living_area_sqm else "Unknown",
+                "Rooms": f"{listing.rooms:.1f}" if listing.rooms else "Unknown",
+                "Year built": str(listing.year_built) if listing.year_built else "Unknown",
+            }
+        )
+        st.caption(
+            f"Location: {listing.location or 'Unknown'} · Energy class: {listing.energy_class or 'Unknown'} · "
+            f"Source: {listing.source_site}"
+            + (" (manually entered)" if listing.was_manually_entered else "")
+        )
+
+        st.subheader("Purchase costs")
         render_metric_row(
             {
                 "Grunderwerbsteuer": format_currency(result.purchase_costs.grunderwerbsteuer),
                 "Notary": format_currency(result.purchase_costs.notary_costs),
+                "Grundbuch (land registry)": format_currency(result.purchase_costs.grundbuch_costs),
                 "Makler": format_currency(result.purchase_costs.makler_costs),
-                "Total purchase costs": format_currency(result.purchase_costs.total_purchase_costs),
             }
         )
+        st.metric("Total purchase costs", format_currency(result.purchase_costs.total_purchase_costs))
 
         try:
             render_explanation_block(explain_object_check(result))

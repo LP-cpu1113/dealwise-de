@@ -66,7 +66,7 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
     if listing.listed_rent:
         return listing.listed_rent, "the listing's own stated rent"
 
-    plz = _extract_plz(listing.location)
+    plz = extract_plz(listing.location)
     if plz and listing.living_area_sqm:
         target_era = _era_from_year(listing.year_built)
         rent_per_sqm = find_comparable_rent_per_sqm(plz, listing.living_area_sqm, listing.rooms, target_era)
@@ -151,7 +151,7 @@ def _era_from_text(text: str) -> str | None:
     return None
 
 
-def _extract_plz(location: str | None) -> str | None:
+def extract_plz(location: str | None) -> str | None:
     if not location:
         return None
     match = _PLZ_RE.search(location)
