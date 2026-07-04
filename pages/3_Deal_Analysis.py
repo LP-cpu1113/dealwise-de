@@ -10,6 +10,7 @@ from __future__ import annotations
 import streamlit as st
 
 from core.deal_analysis import analyze_deal
+from core.rate_calibration import get_live_market_offset
 from llm.explainer import explain_deal_analysis
 from scraping.rent_comps import estimate_rent
 from ui.components import (
@@ -42,6 +43,16 @@ result = analyze_deal(object_check.listing, object_check, buying_power, monthly_
 
 st.divider()
 st.caption(f"Rent used in this analysis: {format_currency(monthly_rent or 0)}/month, based on {rent_source}.")
+
+live_offset = get_live_market_offset()
+if live_offset is not None:
+    st.caption(
+        f"Mortgage rate calibrated against live Bank Comparison data: "
+        f"{'+' if live_offset >= 0 else ''}{live_offset:.2%} vs. the static reference table "
+        f"(used rate: {result.interest_rate:.2%})."
+    )
+else:
+    st.caption(f"Mortgage rate: static reference table, no live data available (used rate: {result.interest_rate:.2%}).")
 
 # Investment Score — always shown with its full breakdown, never a black box
 st.subheader("Investment Score")

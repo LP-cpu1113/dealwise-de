@@ -16,7 +16,6 @@ from config.settings import (
     ASSUMED_GROSS_YIELD,
     ASSUMED_HAUSGELD_MONTHLY_PER_SQM,
     ASSUMED_INSURANCE_ANNUAL_PER_SQM,
-    ASSUMED_INTEREST_RATES,
     ASSUMED_MAINTENANCE_MONTHLY_PER_SQM,
     CASH_FLOW_SCORE_EUR_PER_POINT,
     DEAL_QUALITY_SCORE_PER_RATIO_POINT,
@@ -35,6 +34,7 @@ from core.models import (
     ObjectCheckResult,
 )
 from core.object_check import estimate_market_rent
+from core.rate_calibration import get_calibrated_rate
 
 
 def analyze_deal(
@@ -62,7 +62,7 @@ def analyze_deal(
     loan_amount = max(purchase_price - available_equity, 0.0)
     ltv_tier = calculate_bankability(purchase_price, available_equity)
 
-    interest_rate = ASSUMED_INTEREST_RATES[buying_power.fixed_rate_term_years][ltv_tier]
+    interest_rate = get_calibrated_rate(buying_power.fixed_rate_term_years, ltv_tier)
     monthly_mortgage_payment = loan_amount * (buying_power.tilgung_rate + interest_rate) / 12
     mortgage_interest_year1 = loan_amount * interest_rate
 

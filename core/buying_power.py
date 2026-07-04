@@ -6,14 +6,10 @@ existing obligations, savings, and chosen mortgage parameters.
 
 from __future__ import annotations
 
-from config.settings import (
-    AFFORDABILITY_RATIO,
-    ASSUMED_INTEREST_RATES,
-    MAX_LOAN_MULTIPLIER,
-    SEARCH_RANGE_LOWER_FRACTION,
-)
+from config.settings import AFFORDABILITY_RATIO, MAX_LOAN_MULTIPLIER, SEARCH_RANGE_LOWER_FRACTION
 from core.deal_analysis import ltv_tier_from_ratio
 from core.models import BuyingPowerInputs, BuyingPowerResult
+from core.rate_calibration import get_calibrated_rate
 
 
 def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
@@ -93,7 +89,7 @@ def _solve_loan_amount(
     tier = 80
     loan = 0.0
     for _ in range(6):
-        rate = ASSUMED_INTEREST_RATES[term_years][tier]
+        rate = get_calibrated_rate(term_years, tier)
         loan = min(_monthly_payment_to_loan_amount(monthly_payment, tilgung_rate, rate), income_cap)
         price = loan + equity
         actual_ratio = loan / price if price > 0 else 0.0

@@ -11,6 +11,7 @@ import streamlit as st
 
 from core.buying_power import calculate_buying_power
 from core.models import BuyingPowerInputs
+from core.rate_calibration import get_live_market_offset
 from llm.explainer import explain_buying_power
 from ui.components import render_explanation_block, render_metric_row
 from utils.formatting import format_currency
@@ -84,6 +85,15 @@ if submitted:
         f"Recommended search range: "
         f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
     )
+
+    live_offset = get_live_market_offset()
+    if live_offset is not None:
+        st.caption(
+            f"Mortgage rate calibrated against live Bank Comparison data: "
+            f"{'+' if live_offset >= 0 else ''}{live_offset:.2%} vs. the static reference table."
+        )
+    else:
+        st.caption("Mortgage rate: static reference table (no live Bank Comparison data available right now).")
 
     total_gross = gross_monthly_salary + partner_gross_salary
     total_net = net_monthly_salary + partner_net_salary
