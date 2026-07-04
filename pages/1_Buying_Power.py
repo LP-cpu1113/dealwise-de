@@ -49,30 +49,46 @@ with col1:
     )
 
     st.markdown("**Monthly expenses**")
+    housing_situation = st.selectbox(
+        "Where do you currently live?",
+        ["Renting", "Own it — paid off", "Own it — still paying a mortgage"],
+        help="Just picks which field below is relevant — doesn't affect the calculation by itself.",
+    )
+
+    current_rent = 0.0
+    if housing_situation == "Renting":
+        current_rent = st.number_input(
+            "Current rent (€/month)",
+            min_value=0.0,
+            step=50.0,
+            help="What you pay in rent now. Not debt, but it reduces what you can afford until the purchase replaces it.",
+        )
+
+    loan_label = (
+        "Current home mortgage + any other loans/credit (€/month)"
+        if housing_situation == "Own it — still paying a mortgage"
+        else "Existing loan/credit payments (€/month)"
+    )
     existing_loan_payments = st.number_input(
-        "Existing loan/credit payments (€/month)",
+        loan_label,
         min_value=0.0,
         step=50.0,
         help=(
-            "Actual debt you're paying off: an existing mortgage on your current home (if you "
-            "already own it), car loan or leasing, consumer credit (Verbraucherkredit), personal "
-            "loans, student loans, etc. Not rent — that has its own field below."
+            "Actual debt you're paying off: an existing mortgage on your current home (if that's "
+            "your situation above), car loan or leasing, consumer credit (Verbraucherkredit), "
+            "personal loans, student loans, etc."
         ),
-    )
-    current_rent = st.number_input(
-        "Current rent, if you rent (€/month)",
-        min_value=0.0,
-        step=50.0,
-        help="What you pay in rent now. Not debt, but it reduces what you can afford until the purchase replaces it.",
     )
     other_monthly_expenses = st.number_input(
         "Other regular monthly expenses (€/month)",
         min_value=0.0,
         step=50.0,
         help=(
-            "Everything else that reduces what's left for a mortgage payment: insurance "
-            "(Versicherungen), children/childcare costs (Kinderbetreuung), subscriptions, "
-            "typical living costs, transport/car running costs, etc."
+            "Everything a bank's own Haushaltsrechnung would count: food, clothing, electricity/"
+            "utilities, transport (fuel, car insurance, upkeep — not a car loan, that's in the field "
+            "above), leisure, insurance (health/life/disability), and children (German banks "
+            "typically use a rough guide of ~600-800€ base household living costs, +~200-250€ per "
+            "additional adult, +~250€ per child — enter your own real total, not these placeholders)."
         ),
     )
     available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
