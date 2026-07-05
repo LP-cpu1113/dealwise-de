@@ -19,11 +19,23 @@ from scraping import ScrapingFailed, get_listing
 from scraping.rent_comps import era_from_year, extract_plz
 from ui.components import render_explanation_block, render_metric_row, render_verdict_badge
 from utils.formatting import format_currency
+from utils.persistence import load_form_state, save_form_state
 from utils.session_state import get_buying_power, set_object_check
 
 BUNDESLAND_OPTIONS = ["Unknown (use national average)"] + sorted(
     k for k in GRUNDERWERBSTEUER_RATES if k != "default"
 )
+
+_PAGE_KEY = "object_check_form"
+_FORM_KEYS = [
+    "listing_url", "manual_purchase_price", "manual_living_area_sqm", "manual_rooms",
+    "manual_year_built", "manual_last_renovated_year", "manual_energy_class", "manual_location",
+    "manual_listed_rent", "manual_hausgeld", "manual_kitchen_choice", "manual_balcony_choice",
+    "manual_elevator_choice", "bundesland_override",
+]
+
+for _k, _v in load_form_state(_PAGE_KEY).items():
+    st.session_state.setdefault(_k, _v)
 
 st.set_page_config(page_title="Object Check — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 2 — Object Check")
@@ -190,3 +202,7 @@ if listing is not None:
 
     except ValueError as e:
         st.warning(str(e))
+
+# Persist current form state to disk every rerun — so a server restart
+# doesn't wipe an in-progress form (see utils/persistence.py).
+save_form_state(_PAGE_KEY, {k: st.session_state[k] for k in _FORM_KEYS if k in st.session_state})

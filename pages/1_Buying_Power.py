@@ -21,11 +21,27 @@ from core.rate_calibration import get_live_market_offset
 from llm.explainer import explain_buying_power
 from ui.components import render_explanation_block, render_metric_row
 from utils.formatting import format_currency
+from utils.persistence import load_form_state, save_form_state
 from utils.session_state import set_buying_power
+
+_PAGE_KEY = "buying_power_form"
+_STATIC_FORM_KEYS = [
+    "net_monthly_salary", "gross_monthly_salary", "partner_net_salary", "partner_gross_salary",
+    "housing_situation", "current_rent", "existing_loan_payments", "current_home_value",
+    "current_home_remaining_loan", "current_home_loan_payment", "available_savings",
+    "fixed_rate_term_years", "tilgung_rate_pct",
+]
 
 st.set_page_config(page_title="Buying Power — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 1 — Buying Power")
 st.caption("How much can you safely finance?")
+
+# Restore from disk before any widget is created, so a server restart (which
+# wipes st.session_state entirely) doesn't force re-entering everything —
+# only applies on a genuinely fresh session (setdefault: never clobbers a
+# value already set within the current session).
+for _k, _v in load_form_state(_PAGE_KEY).items():
+    st.session_state.setdefault(_k, _v)
 
 st.session_state.setdefault("other_property_ids", [])
 st.session_state.setdefault("next_property_id", 0)
@@ -145,6 +161,18 @@ if st.button("+ Add another property"):
     st.session_state.other_property_ids.append(new_id)
     st.session_state.next_property_id += 1
     st.rerun()
+
+# Persist current form state to disk every rerun — so a server restart
+# doesn't wipe an in-progress form (see utils/persistence.py).
+_to_persist = {k: st.session_state[k] for k in _STATIC_FORM_KEYS if k in st.session_state}
+_to_persist["other_property_ids"] = st.session_state.other_property_ids
+_to_persist["next_property_id"] = st.session_state.next_property_id
+for _pid in st.session_state.other_property_ids:
+    for _field in ("prop_value", "prop_remaining", "prop_payment", "prop_rent"):
+        _key = f"{_field}_{_pid}"
+        if _key in st.session_state:
+            _to_persist[_key] = st.session_state[_key]
+save_form_state(_PAGE_KEY, _to_persist)
 
 st.divider()
 submitted = st.button("Calculate my buying power", type="primary")
