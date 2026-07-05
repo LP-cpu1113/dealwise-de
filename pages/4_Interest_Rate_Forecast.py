@@ -20,6 +20,7 @@ import streamlit as st
 
 from config.settings import ASSUMED_INTEREST_RATES
 from phase2.mortgage_rates.fetcher import get_rate_history
+from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
 from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast
 
 _SHOCK_FORECAST_ORIGIN = date(2021, 12, 1)   # last month before the 2022 ECB hiking cycle began
@@ -64,7 +65,14 @@ periods_ahead = years_ahead * 12
 
 today_year_month = date.today()
 
+pre_mfi_points = sorted(get_pre_mfi_history(), key=lambda p: p.month)
+
 fig = go.Figure()
+fig.add_trace(go.Scatter(
+    x=[p.month for p in pre_mfi_points], y=[p.rate * 100 for p in pre_mfi_points],
+    mode="lines", name="1967-2002 (blended, pre-MFI, no term breakdown)",
+    line=dict(color="#8a8985", width=1.5, dash="dot"),
+))
 for term, proxy_band in _TERM_PROXY_BAND.items():
     pts = bands[proxy_band]
     months = [pt.month for pt in pts]
@@ -108,8 +116,10 @@ fig.update_layout(
 )
 st.plotly_chart(fig, use_container_width=True)
 st.caption(
-    "Solid = real historical shape (rescaled to today's real rate for that term). Dashed = Holt "
-    "forecast, same rescaling. Red stars = today's real, distinct rate per term "
+    "Grey dotted line: Germany's actual recorded mortgage rate back to 1967 (Bundesbank), shown as-is "
+    "for context — one blended rate, no term breakdown, not rescaled. Colored solid = real per-term "
+    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = Holt forecast, "
+    "same rescaling. Red stars = today's real, distinct rate per term "
     "(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column). This is a statistical trend "
     "extrapolation, not a prediction backed by economic modeling (no ECB policy, inflation, or macro "
     "data feeds into it)."
