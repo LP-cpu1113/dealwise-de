@@ -15,6 +15,7 @@ from datetime import date
 import plotly.graph_objects as go
 import streamlit as st
 
+from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from phase2.rate_forecast.forecasting import fit_holt, forecast
 from phase2.rent_history.historical import ROOM_COUNT_SQM_RANGE, get_berlin_history
 from scraping.rent_comps import estimate_rent
@@ -54,11 +55,12 @@ if not listing.living_area_sqm:
     st.stop()
 
 st.warning(
-    "Each band below is Berlin's **Mietspiegelmiete** (the blended average across *all* existing "
-    "tenancies, including old, Mietpreisbremse-capped contracts) scaled by how large a 1/2/3-room "
-    "apartment typically is (Destatis Mikrozensus 2022) — the band width is that real size range, not a "
-    "statistical guess. The red star is *this listing's* own estimated **new-tenancy** rent, which sits "
-    "above these bands — new leases are consistently priced above the existing-tenancy blend."
+    "The bands below use Berlin's **Mietspiegelmiete** only for its *shape* — how fast rent has grown "
+    "year to year — not its absolute level, which is a blended average across *all* existing tenancies "
+    "(including old, Mietpreisbremse-capped contracts) and sits well below real asking rents today. "
+    "Every band is rescaled so its 2026 point matches today's real average asking rent in Berlin "
+    f"({AVG_RENT_PER_SQM_BY_BUNDESLAND['Berlin']:.2f} €/m²), then carries that same historical growth "
+    "shape backward and forward from there."
 )
 
 history = get_berlin_history()
@@ -71,25 +73,35 @@ years_ahead = st.slider("Years to forecast", min_value=1, max_value=30, value=10
 fit = fit_holt(eur_per_sqm)
 fc_values = forecast(fit, years_ahead)
 future_years = [years[-1] + h for h in range(1, years_ahead + 1)]
+
+# Rescale the Mietspiegel series so its last point matches today's real
+# new-tenancy average (not the Mietspiegel's own, much lower, blended
+# level) — only the relative growth shape is used, not the absolute
+# level, which is the whole reason the bands looked unrealistically low.
+today_market_rate = AVG_RENT_PER_SQM_BY_BUNDESLAND["Berlin"]
+rescale = today_market_rate / eur_per_sqm[-1]
+real_hist_eur_per_sqm = [v * rescale for v in eur_per_sqm]
+real_fc_eur_per_sqm = [v * rescale for v in fc_values]
 all_years = [*years, *future_years]
-all_eur_per_sqm = [*eur_per_sqm, *fc_values]
+all_real_eur_per_sqm = [*real_hist_eur_per_sqm, *real_fc_eur_per_sqm]
 
 fig = go.Figure()
 for label, (min_sqm, max_sqm) in ROOM_COUNT_SQM_RANGE.items():
     color = _ROOM_COLORS[label]
-    band_min = [v * min_sqm for v in all_eur_per_sqm]
-    band_max = [v * max_sqm for v in all_eur_per_sqm]
+    band_min = [v * min_sqm for v in all_real_eur_per_sqm]
+    band_max = [v * max_sqm for v in all_real_eur_per_sqm]
     fig.add_trace(go.Scatter(
         x=[*all_years, *all_years[::-1]], y=[*band_max, *band_min[::-1]],
-        fill="toself", fillcolor=color, opacity=0.18, line=dict(color="rgba(0,0,0,0)"),
+        fill="toself", fillcolor=color, opacity=0.14, line=dict(color=color, width=1),
         name=label, hoverinfo="skip",
     ))
     fig.add_trace(go.Scatter(
-        x=years, y=[v * (min_sqm + max_sqm) / 2 for v in eur_per_sqm], mode="lines",
+        x=years, y=[v * (min_sqm + max_sqm) / 2 for v in real_hist_eur_per_sqm], mode="lines",
         line=dict(color=color, width=1.5), showlegend=False,
     ))
     fig.add_trace(go.Scatter(
-        x=[years[-1], *future_years], y=[eur_per_sqm[-1] * (min_sqm + max_sqm) / 2, *[v * (min_sqm + max_sqm) / 2 for v in fc_values]],
+        x=[years[-1], *future_years],
+        y=[real_hist_eur_per_sqm[-1] * (min_sqm + max_sqm) / 2, *[v * (min_sqm + max_sqm) / 2 for v in real_fc_eur_per_sqm]],
         mode="lines", line=dict(color=color, width=1.5, dash="dash"), showlegend=False,
     ))
 if current_rent:
