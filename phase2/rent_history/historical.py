@@ -54,13 +54,17 @@ BERLIN_MIETSPIEGEL_EUR_PER_SQM: dict[int, float] = {
     2023: 7.16, 2024: 7.21, 2026: 7.71,
 }
 
-# Mean living area per room count, Germany-wide — Destatis Mikrozensus 2022
+# Living area by room count, Germany-wide — Destatis Mikrozensus 2022
 # "Wohnen in Deutschland", Tabelle 14 (households by living-area band x room
-# count). Used only as *reference context* lines (how a typical N-room
-# apartment's rent has moved), never to convert a specific listing's own
-# living_area_sqm — that's already known exactly, no conversion needed.
+# count): mean and a ~68% (+/-1 std) range. Used only as *reference context*
+# lines (how a typical N-room apartment's rent has moved), never to convert
+# a specific listing's own living_area_sqm — that's already known exactly,
+# no conversion needed.
 ROOM_COUNT_MEAN_SQM: dict[str, float] = {
     "1 room": 39.8, "2 rooms": 60.7, "3 rooms": 83.1,
+}
+ROOM_COUNT_SQM_RANGE: dict[str, tuple[float, float]] = {
+    "1 room": (28.0, 52.0), "2 rooms": (43.0, 78.0), "3 rooms": (61.0, 105.0),
 }
 
 

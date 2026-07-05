@@ -15,11 +15,13 @@ from datetime import date
 import plotly.graph_objects as go
 import streamlit as st
 
-from phase2.rate_forecast.forecasting import fit_holt, forecast, forecast_interval
-from phase2.rent_history.historical import ROOM_COUNT_MEAN_SQM, get_berlin_history
+from phase2.rate_forecast.forecasting import fit_holt, forecast
+from phase2.rent_history.historical import ROOM_COUNT_SQM_RANGE, get_berlin_history
 from scraping.rent_comps import estimate_rent
 from utils.formatting import format_currency
 from utils.session_state import get_object_check
+
+_ROOM_COLORS = {"1 room": "#2a78d6", "2 rooms": "#3fa66e", "3 rooms": "#c0562e"}
 
 st.set_page_config(page_title="Rent History — DealWise", page_icon="🏠", layout="wide")
 st.title("Rent History & Forecast")
@@ -52,75 +54,48 @@ if not listing.living_area_sqm:
     st.stop()
 
 st.warning(
-    "The historical (blue) line is Berlin's **Mietspiegelmiete** — the blended average across *all* "
-    "existing tenancies, including old, Mietpreisbremse-capped contracts. It's shown for context, but the "
-    "forecast (orange) does **not** start from that line's own level — it starts from *this listing's* "
-    "actual estimated rent today (red star), and projects forward using the Mietspiegel's **growth rate**, "
-    "not its absolute level. New leases are consistently priced above the existing-tenancy blend, so "
-    "anchoring the forecast to the Mietspiegel's own number would understate what you'd actually collect."
+    "Each band below is Berlin's **Mietspiegelmiete** (the blended average across *all* existing "
+    "tenancies, including old, Mietpreisbremse-capped contracts) scaled by how large a 1/2/3-room "
+    "apartment typically is (Destatis Mikrozensus 2022) — the band width is that real size range, not a "
+    "statistical guess. The red star is *this listing's* own estimated **new-tenancy** rent, which sits "
+    "above these bands — new leases are consistently priced above the existing-tenancy blend."
 )
 
 history = get_berlin_history()
 years = [p.year for p in history]
 eur_per_sqm = [p.eur_per_sqm for p in history]
-living_area = listing.living_area_sqm
 today_year = date.today().year
 
-years_ahead = st.slider("Years to forecast", min_value=1, max_value=15, value=10)
+years_ahead = st.slider("Years to forecast", min_value=1, max_value=30, value=10)
 
 fit = fit_holt(eur_per_sqm)
 fc_values = forecast(fit, years_ahead)
-fc_band = forecast_interval(fit, years_ahead)
 future_years = [years[-1] + h for h in range(1, years_ahead + 1)]
-
-hist_eur_month = [v * living_area for v in eur_per_sqm]
-
-# Anchor the forecast to *this listing's actual current rent*, carried
-# forward using the Mietspiegel's relative growth (fc_values / last known
-# point) — not the Mietspiegel's own absolute level. Otherwise the
-# forecast would jump onto the lower Bestandsmiete-blended baseline and
-# look like a rent *drop*, when it's really just a different measure.
-anchor = current_rent if current_rent else hist_eur_month[-1]
-growth_vs_last = [v / eur_per_sqm[-1] for v in fc_values]
-band_growth = [b / eur_per_sqm[-1] for b in fc_band]
-fc_eur_month = [anchor * g for g in growth_vs_last]
-fc_upper = [anchor * (g + bg) for g, bg in zip(growth_vs_last, band_growth)]
-fc_lower = [anchor * (g - bg) for g, bg in zip(growth_vs_last, band_growth)]
-
-st.subheader(f"Predicted rent for this listing in {future_years[-1]} ({years_ahead} years out)")
-col_low, col_mid, col_high = st.columns(3)
-col_low.metric("Conservative", f"{format_currency(fc_lower[-1])}/month")
-col_mid.metric("Expected", f"{format_currency(fc_eur_month[-1])}/month")
-col_high.metric("Optimistic", f"{format_currency(fc_upper[-1])}/month")
+all_years = [*years, *future_years]
+all_eur_per_sqm = [*eur_per_sqm, *fc_values]
 
 fig = go.Figure()
-fig.add_trace(go.Scatter(
-    x=years, y=hist_eur_month, mode="lines", name="Historical (Berlin Mietspiegel, this listing's size)",
-    line=dict(color="#2a78d6", width=1.5),
-))
-for label, mean_sqm in ROOM_COUNT_MEAN_SQM.items():
+for label, (min_sqm, max_sqm) in ROOM_COUNT_SQM_RANGE.items():
+    color = _ROOM_COLORS[label]
+    band_min = [v * min_sqm for v in all_eur_per_sqm]
+    band_max = [v * max_sqm for v in all_eur_per_sqm]
     fig.add_trace(go.Scatter(
-        x=years, y=[v * mean_sqm for v in eur_per_sqm], mode="lines",
-        name=f"Reference: typical {label}", line=dict(color="#8a8985", width=1, dash="dot"), opacity=0.5,
+        x=[*all_years, *all_years[::-1]], y=[*band_max, *band_min[::-1]],
+        fill="toself", fillcolor=color, opacity=0.18, line=dict(color="rgba(0,0,0,0)"),
+        name=label, hoverinfo="skip",
     ))
-fig.add_trace(go.Scatter(
-    x=[today_year, *future_years], y=[anchor, *fc_eur_month],
-    mode="lines", name="Expected (Holt forecast)", line=dict(color="#eb6834", width=1.5, dash="dash"),
-))
-fig.add_trace(go.Scatter(
-    x=[today_year, *future_years], y=[anchor, *fc_upper],
-    mode="lines", name="Optimistic (±1 std, backtest)",
-    line=dict(color="#eb6834", width=1, dash="dot"), opacity=0.6,
-))
-fig.add_trace(go.Scatter(
-    x=[today_year, *future_years], y=[anchor, *fc_lower],
-    mode="lines", name="Conservative (±1 std, backtest)",
-    line=dict(color="#eb6834", width=1, dash="dot"), opacity=0.6,
-))
+    fig.add_trace(go.Scatter(
+        x=years, y=[v * (min_sqm + max_sqm) / 2 for v in eur_per_sqm], mode="lines",
+        line=dict(color=color, width=1.5), showlegend=False,
+    ))
+    fig.add_trace(go.Scatter(
+        x=[years[-1], *future_years], y=[eur_per_sqm[-1] * (min_sqm + max_sqm) / 2, *[v * (min_sqm + max_sqm) / 2 for v in fc_values]],
+        mode="lines", line=dict(color=color, width=1.5, dash="dash"), showlegend=False,
+    ))
 if current_rent:
     fig.add_trace(go.Scatter(
         x=[today_year], y=[current_rent],
-        mode="markers", marker=dict(size=10, color="#d03b3b", symbol="star"),
+        mode="markers", marker=dict(size=11, color="#d03b3b", symbol="star"),
         name="This listing, today (new-tenancy estimate)",
     ))
 fig.update_layout(
@@ -129,13 +104,10 @@ fig.update_layout(
 )
 st.plotly_chart(fig, use_container_width=True)
 st.caption(
-    "Grey dotted lines: what a typical 1/2/3-room Berlin apartment cost historically (Mietspiegel × "
-    "Destatis Mikrozensus average size for that room count) — reference only, not this listing."
-)
-
-st.caption(
-    f"Fitted on {len(history)} Mietspiegel data points ({years[0]}-{years[-1]}, ~2 years apart) using Holt's "
-    "linear trend method — the same method used for the mortgage rate forecast (see pages/9_Rate_Forecast.py). "
-    "With this few points and no macro inputs (interest rates, wages, construction supply), treat this as a "
-    "trend extrapolation, not a prediction."
+    "Solid = historical (Mietspiegel). Dashed = Holt forecast. Band width = the real 1-std living-area "
+    f"range for that room count (Destatis Mikrozensus 2022), not a statistical confidence interval. "
+    f"Fitted on {len(history)} Mietspiegel data points ({years[0]}-{years[-1]}, ~2 years apart) — see "
+    "pages/9_Rate_Forecast.py for the same Holt's-method backtest on mortgage rates. With this few points "
+    "and no macro inputs (interest rates, wages, construction supply), treat this as a trend "
+    "extrapolation, not a prediction."
 )
