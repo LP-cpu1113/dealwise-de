@@ -155,7 +155,8 @@ if listing is not None:
                 "Fitted kitchen": _tri_state_label(listing.has_fitted_kitchen),
                 "Balcony/terrace": _tri_state_label(listing.has_balcony),
                 "Elevator": _tri_state_label(listing.has_elevator),
-            }
+            },
+            num_columns=4,
         )
         st.caption(
             f"Location: {listing.location or 'Unknown'} · Source: {listing.source_site}"
@@ -170,6 +171,11 @@ if listing is not None:
             f"Notary {format_currency(result.purchase_costs.notary_costs)} · "
             f"Grundbuch {format_currency(result.purchase_costs.grundbuch_costs)} · "
             f"Makler {format_currency(result.purchase_costs.makler_costs)}"
+        )
+        st.warning(
+            "Even with 100% bank financing of the purchase price (Vollfinanzierung), this amount is "
+            "**not** covered by the loan — German banks lend against the property, not these fees. "
+            "You need this in cash/equity on top of whatever the bank finances."
         )
 
         try:
