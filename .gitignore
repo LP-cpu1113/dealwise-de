@@ -220,3 +220,6 @@ __marimo__/
 
 # DealWise local SQLite persistence (see core/db.py)
 /data/
+
+# Local research notes/docs — not part of the app, never committed
+/dokumentai/
