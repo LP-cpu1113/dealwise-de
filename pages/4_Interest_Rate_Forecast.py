@@ -95,6 +95,16 @@ fig.add_trace(go.Scatter(
 _ZIRP_START_YEAR = 2015   # ECB negative/near-zero deposit rate era
 _ZIRP_END_YEAR = 2021     # last full year before the 2022 hiking cycle
 
+# Real size of the actual 2022 shock (same "Over 10 years" band used in the
+# stress-test section below, same definition: 2021 low to 2023 high) — not
+# a guess, and not a separate number from the stress test's own data.
+_shock_ref_pts = sorted(bands["Over 10 years"], key=lambda p: p.month)
+_shock_ref_rates = np.array([p.rate * 100 for p in _shock_ref_pts])
+_shock_ref_years = np.array([p.month.year for p in _shock_ref_pts])
+_SHOCK_SIZE_PP = float(
+    _shock_ref_rates[_shock_ref_years == 2023].max() - _shock_ref_rates[_shock_ref_years == 2021].min()
+)
+
 for term, proxy_band in _TERM_PROXY_BAND.items():
     pts = bands[proxy_band]
     months = [pt.month for pt in pts]
@@ -121,7 +131,23 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
     ))
     fig.add_trace(go.Scatter(
         x=[months[-1], *future_months], y=[real_hist[-1], *real_fc],
-        mode="lines", line=dict(color=color, width=1.5, dash="dash"), showlegend=False,
+        mode="lines", line=dict(color=color, width=1.5, dash="dash"),
+        name=f"{term}y — Central" if term == 10 else None, showlegend=(term == 10),
+    ))
+    # Scenarios, not a statistical band — per the Bernanke Review's own
+    # critique of fan charts (BoE, 2024/2025): named scenarios communicate
+    # uncertainty better than a shaded interval. Magnitude = the real 2022
+    # shock size (+2.78pp over 33 months, "Over 10 years" band), not a
+    # guess — see research/interest_rate_forecast_model_comparison.md.
+    fig.add_trace(go.Scatter(
+        x=[months[-1], *future_months], y=[real_hist[-1], *[v + _SHOCK_SIZE_PP for v in real_fc]],
+        mode="lines", line=dict(color=color, width=1, dash="dot"), opacity=0.55,
+        name="Upside (another 2022-sized shock)" if term == 10 else None, showlegend=(term == 10),
+    ))
+    fig.add_trace(go.Scatter(
+        x=[months[-1], *future_months], y=[real_hist[-1], *[max(v - _SHOCK_SIZE_PP, 0.5) for v in real_fc]],
+        mode="lines", line=dict(color=color, width=1, dash="dot"), opacity=0.55,
+        name="Downside (renewed ECB easing)" if term == 10 else None, showlegend=(term == 10),
     ))
     if term == 10:
         # single "today" star, on the band closest to spanning all terms' anchor date
@@ -145,9 +171,14 @@ st.plotly_chart(fig, use_container_width=True)
 st.caption(
     "Grey dotted line: Germany's actual recorded mortgage rate back to 1967 (Bundesbank), shown as-is "
     "for context — one blended rate, no term breakdown, not rescaled. Colored solid = real per-term "
-    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = mean-reversion "
-    "forecast (AR(1)/Ornstein-Uhlenbeck), same rescaling. Red stars = today's real, distinct rate per "
-    "term (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column)."
+    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = 3 named "
+    "scenarios, not a statistical band (per the Bank of England's own move away from fan charts): "
+    "**Central** = mean-reversion forecast (AR(1)/Ornstein-Uhlenbeck). **Upside/Downside** = Central "
+    f"±{_SHOCK_SIZE_PP:.2f}pp, the *real* size of the 2022 shock (same data as the stress test below) — "
+    "not a guess. Shocks this size aren't rare: the US Fed alone has had 12 hiking cycles since 1965, "
+    "roughly one every 5 years, so a repeat within this chart's horizon is closer to the historical norm "
+    "than an edge case. Red stars = today's real, distinct rate per term "
+    "(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column)."
 )
 
 st.subheader("Historical stress test: the 2022 rate shock")
