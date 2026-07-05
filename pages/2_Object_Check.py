@@ -150,19 +150,16 @@ if listing is not None:
         def _tri_state_label(value: bool | None) -> str:
             return {True: "Yes", False: "No", None: "Unknown"}[value]
 
-        st.caption(
-            f"**Amenities:** Fitted kitchen: {_tri_state_label(listing.has_fitted_kitchen)} · "
-            f"Balcony/terrace: {_tri_state_label(listing.has_balcony)} · "
-            f"Elevator: {_tri_state_label(listing.has_elevator)}"
+        render_metric_row(
+            {
+                "Fitted kitchen": _tri_state_label(listing.has_fitted_kitchen),
+                "Balcony/terrace": _tri_state_label(listing.has_balcony),
+                "Elevator": _tri_state_label(listing.has_elevator),
+            }
         )
         st.caption(
             f"Location: {listing.location or 'Unknown'} · Source: {listing.source_site}"
             + (" (manually entered)" if listing.was_manually_entered else "")
-        )
-        st.caption(
-            "Amenities/renovation year for scraped listings are best-effort, extracted from the "
-            "free-text description (no structured field for these on Kleinanzeigen) — \"Unknown\" means "
-            "not mentioned, not confirmed absent."
         )
 
         st.subheader("Purchase costs")
