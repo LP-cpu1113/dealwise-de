@@ -82,6 +82,24 @@ def forecast(fit: HoltFit, periods_ahead: int) -> np.ndarray:
     return np.array([last_level + h * last_trend for h in range(1, periods_ahead + 1)])
 
 
+def forecast_damped(fit: HoltFit, periods_ahead: int, phi: float = 0.90) -> np.ndarray:
+    """Gardner & McKenzie damped-trend forecast: level + trend * (phi + phi^2
+    + ... + phi^h), instead of plain Holt's level + h*trend.
+
+    Plain Holt's has no brakes — it extrapolates whatever trend was in
+    effect at the end of the fitted series in a straight line forever, so a
+    recent sharp move (e.g. the 2022 ECB hiking cycle) gets carried in a
+    dead straight line decades out, which reads as implausibly aggressive
+    over a long (10-30yr) horizon. Damping decays the trend's influence
+    geometrically each step (phi < 1) so the forecast levels off toward a
+    flat line instead of climbing (or falling) without limit — the
+    standard fix for exactly this failure mode, not an ad-hoc cap."""
+    last_level = fit.level[-1]
+    last_trend = fit.trend[-1]
+    phi_powers = np.cumsum(phi ** np.arange(1, periods_ahead + 1))
+    return last_level + last_trend * phi_powers
+
+
 def forecast_interval(fit: HoltFit, periods_ahead: int, backtest_window: int = 24) -> np.ndarray:
     """Empirical +/- 1 std-dev band from recent backtest residuals — not a
     proper statistical prediction interval (those need error propagation

@@ -1,13 +1,21 @@
 """Interest Rate Forecast.
 
-Shows a real, distinct rate today for each of 10/15/20/25/30-year fixed
-terms (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column — verbatim
+Shows a real, distinct rate today for each of 10/20/30-year fixed terms
+(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column — verbatim
 verified against Finanztip.de, 2026-07-01), each carried backward and
 forward using the closest real MFI-Zinsstatistik band's growth *shape*
-(Holt's linear trend) — not its absolute level, since no German statistic
-has ever tracked 15/20/25/30-year fixations as separate historical series
-(only up to 1yr / 1-5yr / 5-10yr / over 10yr exist). Same rescale-to-a-
-real-anchor technique as pages/3_Estimated_Rent_and_History.py.
+(damped-trend Holt's) — not its absolute level, since no German statistic
+has ever tracked 20/30-year fixations as separate historical series (only
+up to 1yr / 1-5yr / 5-10yr / over 10yr exist). Same rescale-to-a-real-
+anchor technique as pages/3_Estimated_Rent_and_History.py.
+
+Forward projection uses forecast_damped(), not plain forecast() — plain
+Holt's carries whatever trend was in effect at the end of the series in a
+dead straight line forever, which over a 10-30yr horizon reads as an
+implausibly aggressive climb (or fall) driven by whatever the last few
+years happened to look like (e.g. the 2022 ECB hiking cycle). Damping
+decays that trend back toward flat, which is the standard fix — see
+phase2/rate_forecast/forecasting.py.
 """
 
 from __future__ import annotations
@@ -21,33 +29,27 @@ import streamlit as st
 from config.settings import ASSUMED_INTEREST_RATES
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
-from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast
+from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast, forecast_damped
 
 _SHOCK_FORECAST_ORIGIN = date(2021, 12, 1)   # last month before the 2022 ECB hiking cycle began
 _SHOCK_WINDOW_END = date(2023, 1, 1)
 
 # Which real MFI band's growth shape backs each fixed term — 10y sits right
-# at the 5-10/over-10 boundary so it uses the shorter band; everything
-# 15y+ has no distinct official series at all, so they all share the one
-# real long-term band ("Over 10 years"), just anchored to their own real
-# rate today.
-_TERM_PROXY_BAND = {
-    10: "5-10 years", 15: "Over 10 years", 20: "Over 10 years",
-    25: "Over 10 years", 30: "Over 10 years",
-}
-_TERM_COLORS = {
-    10: "#2a78d6", 15: "#3fa66e", 20: "#c0562e", 25: "#8a5fc9", 30: "#c9a227",
-}
+# at the 5-10/over-10 boundary so it uses the shorter band; 20/30y have no
+# distinct official series at all, so they share the one real long-term
+# band ("Over 10 years"), just anchored to their own real rate today.
+_TERM_PROXY_BAND = {10: "5-10 years", 20: "Over 10 years", 30: "Over 10 years"}
+_TERM_COLORS = {10: "#2a78d6", 20: "#c0562e", 30: "#c9a227"}
 
 st.set_page_config(page_title="Interest Rate Forecast — DealWise", page_icon="🏠", layout="wide")
 st.title("Interest Rate Forecast")
 st.caption("Real rate today per fixed term, projected using the closest real historical growth trend.")
 
 st.warning(
-    "No German statistic has ever tracked 15/20/25/30-year fixed mortgage rates as separate historical "
+    "No German statistic has ever tracked 20/30-year fixed mortgage rates as separate historical "
     "series — only up to 1yr / 1-5yr / 5-10yr / over-10yr bands exist. So each line below is anchored "
     "to a **real, distinct rate today** for that exact term (Finanztip.de, verbatim-verified) and carried "
-    "backward/forward using the closest real band's **growth shape** (Holt's linear trend), not that "
+    "backward/forward using the closest real band's **growth shape** (damped-trend Holt's), not that "
     "band's own absolute level — otherwise every long-term line would incorrectly collapse into one."
 )
 
@@ -79,7 +81,7 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
     rates = [pt.rate * 100 for pt in pts]
 
     fit = fit_holt(rates)
-    fc_rates = forecast(fit, periods_ahead)
+    fc_rates = forecast_damped(fit, periods_ahead)
     future_months = pd.date_range(months[-1], periods=periods_ahead + 1, freq="MS")[1:]
 
     anchor = ASSUMED_INTEREST_RATES[term][80] * 100
@@ -118,11 +120,12 @@ st.plotly_chart(fig, use_container_width=True)
 st.caption(
     "Grey dotted line: Germany's actual recorded mortgage rate back to 1967 (Bundesbank), shown as-is "
     "for context — one blended rate, no term breakdown, not rescaled. Colored solid = real per-term "
-    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = Holt forecast, "
-    "same rescaling. Red stars = today's real, distinct rate per term "
-    "(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column). This is a statistical trend "
-    "extrapolation, not a prediction backed by economic modeling (no ECB policy, inflation, or macro "
-    "data feeds into it)."
+    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = damped-trend "
+    "Holt forecast, same rescaling — the trend decays toward flat over the horizon instead of "
+    "continuing a recent move (e.g. the 2022 hiking cycle) in a straight line forever. Red stars = "
+    "today's real, distinct rate per term (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column). "
+    "This is a statistical trend extrapolation, not a prediction backed by economic modeling (no ECB "
+    "policy, inflation, or macro data feeds into it)."
 )
 
 st.subheader("Historical stress test: the 2022 rate shock")
