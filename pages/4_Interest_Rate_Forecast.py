@@ -145,12 +145,9 @@ st.plotly_chart(fig, use_container_width=True)
 st.caption(
     "Grey dotted line: Germany's actual recorded mortgage rate back to 1967 (Bundesbank), shown as-is "
     "for context — one blended rate, no term breakdown, not rescaled. Colored solid = real per-term "
-    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = damped-trend "
-    "Holt forecast, same rescaling — the trend decays toward flat over the horizon instead of "
-    "continuing a recent move (e.g. the 2022 hiking cycle) in a straight line forever. Red stars = "
-    "today's real, distinct rate per term (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column). "
-    "This is a statistical trend extrapolation, not a prediction backed by economic modeling (no ECB "
-    "policy, inflation, or macro data feeds into it)."
+    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = mean-reversion "
+    "forecast (AR(1)/Ornstein-Uhlenbeck), same rescaling. Red stars = today's real, distinct rate per "
+    "term (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column)."
 )
 
 st.subheader("Historical stress test: the 2022 rate shock")
