@@ -54,7 +54,7 @@ with col3:
         "Full investment score, monthly cash flow, 10-year equity "
         "projection, and plain-language AI summary."
     )
-    st.page_link("pages/4_Deal_Analysis.py", label="Start → Deal Analysis")
+    st.page_link("pages/5_Deal_Analysis.py", label="Start → Deal Analysis")
 
 # ── Footer ────────────────────────────────────────────────────────────────────
 

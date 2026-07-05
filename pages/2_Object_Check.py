@@ -198,7 +198,7 @@ if listing is not None:
         except Exception:
             st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
 
-        st.page_link("pages/4_Deal_Analysis.py", label="Next → Deal Analysis")
+        st.page_link("pages/5_Deal_Analysis.py", label="Next → Deal Analysis")
 
     except ValueError as e:
         st.warning(str(e))

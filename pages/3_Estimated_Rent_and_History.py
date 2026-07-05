@@ -4,7 +4,7 @@ Combines Berlin's real Mietspiegel rent history (phase2/rent_history) with
 this specific listing's current rent estimate (the same estimate Step 3
 uses via scraping/rent_comps.py), then extrapolates forward with Holt's
 linear trend method — reused as-is from phase2/rate_forecast, already used
-for the mortgage rate forecast (pages/9_Rate_Forecast.py). See
+for the mortgage rate forecast (pages/4_Interest_Rate_Forecast.py). See
 phase2/rent_history/historical.py for why this only covers Berlin so far.
 """
 
@@ -119,7 +119,7 @@ st.caption(
     "Solid = historical (Mietspiegel). Dashed = Holt forecast. Band width = the real 1-std living-area "
     f"range for that room count (Destatis Mikrozensus 2022), not a statistical confidence interval. "
     f"Fitted on {len(history)} Mietspiegel data points ({years[0]}-{years[-1]}, ~2 years apart) — see "
-    "pages/9_Rate_Forecast.py for the same Holt's-method backtest on mortgage rates. With this few points "
+    "pages/4_Interest_Rate_Forecast.py for the same Holt's-method backtest on mortgage rates. With this few points "
     "and no macro inputs (interest rates, wages, construction supply), treat this as a trend "
     "extrapolation, not a prediction."
 )

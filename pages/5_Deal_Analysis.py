@@ -148,4 +148,4 @@ if save_clicked:
         )
     )
     st.success(f"Added \"{label}\" to your portfolio.")
-    st.page_link("pages/8_Portfolio_Dashboard.py", label="→ View Portfolio Dashboard")
+    st.page_link("pages/9_Portfolio_Dashboard.py", label="→ View Portfolio Dashboard")

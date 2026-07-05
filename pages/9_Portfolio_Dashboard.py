@@ -24,7 +24,7 @@ portfolio = get_portfolio()
 if not portfolio:
     st.info("No properties saved yet. Run Step 3 — Deal Analysis on a listing, then use "
              "\"Save to Portfolio\" to add it here.")
-    st.page_link("pages/4_Deal_Analysis.py", label="→ Go to Deal Analysis")
+    st.page_link("pages/5_Deal_Analysis.py", label="→ Go to Deal Analysis")
     st.stop()
 
 sorted_portfolio = sorted(portfolio, key=lambda entry: entry.deal_analysis.investment_score.total_score, reverse=True)
