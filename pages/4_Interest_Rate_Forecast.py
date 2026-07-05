@@ -63,11 +63,12 @@ st.warning(
     "series — only up to 1yr / 1-5yr / 5-10yr / over-10yr bands exist. So each line below is anchored "
     "to a **real, distinct rate today** for that exact term (Finanztip.de, verbatim-verified), then "
     "projected using **mean-reversion** (AR(1)/Ornstein-Uhlenbeck), not a trend method — interest rates "
-    "revert toward a normal level rather than trending indefinitely, unlike sales or prices. The reversion "
-    "target explicitly **excludes 2015-2021** (the ECB's emergency near-zero-rate response) — including "
-    "those years would pull the target down artificially; this project checked and a plain historical "
-    "average swings from 2.4% to 7.75% depending only on which years you pick (see "
-    "research/interest_rate_forecast_model_comparison.md)."
+    "revert toward a normal level rather than trending indefinitely, unlike sales or prices. The "
+    "reversion target is the **average of the whole 1967-2002 era and the whole 2003-2026 era**, each "
+    "weighted equally — not a naive pool, which would let 2003-2026's 281 monthly points swamp "
+    "1967-2002's 35 annual points and understate how high rates ran before the 2010s ZIRP decade. This "
+    "reflects the real, current 'r-star may have risen back toward pre-ZIRP norms' argument (Fed/ECB "
+    "research, L. Summers) — see research/interest_rate_forecast_model_comparison.md."
 )
 
 with st.spinner("Loading historical rates..."):
@@ -85,6 +86,7 @@ periods_ahead = years_ahead * 12
 today_year_month = date.today()
 
 pre_mfi_points = sorted(get_pre_mfi_history(), key=lambda p: p.month)
+_pre_mfi_mean = float(np.mean([p.rate * 100 for p in pre_mfi_points]))
 
 fig = go.Figure()
 fig.add_trace(go.Scatter(
@@ -92,9 +94,6 @@ fig.add_trace(go.Scatter(
     mode="lines", name="1967-2002 (blended, pre-MFI, no term breakdown)",
     line=dict(color="#8a8985", width=1.5, dash="dot"),
 ))
-_ZIRP_START_YEAR = 2015   # ECB negative/near-zero deposit rate era
-_ZIRP_END_YEAR = 2021     # last full year before the 2022 hiking cycle
-
 # Real size of the actual 2022 shock (same "Over 10 years" band used in the
 # stress-test section below, same definition: 2021 low to 2023 high) — not
 # a guess, and not a separate number from the stress test's own data.
@@ -110,11 +109,14 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
     months = [pt.month for pt in pts]
     rates = [pt.rate * 100 for pt in pts]
 
-    # Reversion target = mean of non-crisis years only (excludes the ECB's
-    # emergency near-zero-rate response, 2015-2021) — see module docstring
-    # for why a plain full-history or recent-window mean isn't used.
-    non_crisis_rates = [r for r, pt in zip(rates, pts) if not (_ZIRP_START_YEAR <= pt.month.year <= _ZIRP_END_YEAR)]
-    reference_level = float(np.mean(non_crisis_rates))
+    # Reversion target = average of this band's own 2003-2026 mean and the
+    # 1967-2002 blended mean, each era weighted equally — not a naive pool
+    # (which would let the 281 monthly 2003+ points swamp the 35 annual
+    # 1967-2002 points and understate how high rates ran before the
+    # 2010s ZIRP decade). Reflects the real "r-star may have risen back
+    # toward pre-ZIRP norms" argument (Fed/ECB research, L. Summers) —
+    # see research/interest_rate_forecast_model_comparison.md.
+    reference_level = (float(np.mean(rates)) + _pre_mfi_mean) / 2
     rho = fit_ar1_reversion(rates)
     fc_rates = forecast_mean_reversion(rates[-1], reference_level, rho, periods_ahead)
     future_months = pd.date_range(months[-1], periods=periods_ahead + 1, freq="MS")[1:]
