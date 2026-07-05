@@ -54,6 +54,15 @@ BERLIN_MIETSPIEGEL_EUR_PER_SQM: dict[int, float] = {
     2023: 7.16, 2024: 7.21, 2026: 7.71,
 }
 
+# Mean living area per room count, Germany-wide — Destatis Mikrozensus 2022
+# "Wohnen in Deutschland", Tabelle 14 (households by living-area band x room
+# count). Used only as *reference context* lines (how a typical N-room
+# apartment's rent has moved), never to convert a specific listing's own
+# living_area_sqm — that's already known exactly, no conversion needed.
+ROOM_COUNT_MEAN_SQM: dict[str, float] = {
+    "1 room": 39.8, "2 rooms": 60.7, "3 rooms": 83.1,
+}
+
 
 def get_berlin_history() -> list[RentHistoryPoint]:
     """One point per Mietspiegel edition, 2003-2026, sorted by year."""
