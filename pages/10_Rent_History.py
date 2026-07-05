@@ -75,28 +75,37 @@ fc_eur_month = [v * living_area for v in fc_values]
 fc_upper = [(v + b) * living_area for v, b in zip(fc_values, fc_band)]
 fc_lower = [(v - b) * living_area for v, b in zip(fc_values, fc_band)]
 
+st.subheader(f"Predicted rent for this listing in {future_years[-1]} ({years_ahead} years out)")
+col_low, col_mid, col_high = st.columns(3)
+col_low.metric("Conservative", f"{format_currency(fc_lower[-1])}/month")
+col_mid.metric("Expected", f"{format_currency(fc_eur_month[-1])}/month")
+col_high.metric("Optimistic", f"{format_currency(fc_upper[-1])}/month")
+
 fig = go.Figure()
 fig.add_trace(go.Scatter(
-    x=years, y=hist_eur_month, mode="lines+markers", name="Historical (Berlin Mietspiegel, this listing's size)",
-    line=dict(color="#2a78d6", width=2),
+    x=years, y=hist_eur_month, mode="lines", name="Historical (Berlin Mietspiegel, this listing's size)",
+    line=dict(color="#2a78d6", width=1.5),
 ))
 fig.add_trace(go.Scatter(
     x=[years[-1], *future_years], y=[hist_eur_month[-1], *fc_eur_month],
-    mode="lines", name="Expected (Holt forecast)", line=dict(color="#eb6834", width=2, dash="dash"),
+    mode="lines", name="Expected (Holt forecast)", line=dict(color="#eb6834", width=1.5, dash="dash"),
 ))
 fig.add_trace(go.Scatter(
-    x=[*future_years, *future_years[::-1]],
-    y=[*fc_upper, *fc_lower[::-1]],
-    fill="toself", fillcolor="rgba(235,104,52,0.15)", line=dict(color="rgba(0,0,0,0)"),
-    name="Optimistic / Conservative band (±1 std, backtest)", hoverinfo="skip",
+    x=[years[-1], *future_years], y=[hist_eur_month[-1], *fc_upper],
+    mode="lines", name="Optimistic (±1 std, backtest)",
+    line=dict(color="#eb6834", width=1, dash="dot"), opacity=0.6,
+))
+fig.add_trace(go.Scatter(
+    x=[years[-1], *future_years], y=[hist_eur_month[-1], *fc_lower],
+    mode="lines", name="Conservative (±1 std, backtest)",
+    line=dict(color="#eb6834", width=1, dash="dot"), opacity=0.6,
 ))
 if current_rent:
     today_year = date.today().year
     fig.add_trace(go.Scatter(
         x=[today_year], y=[current_rent],
-        mode="markers+text", marker=dict(size=14, color="#d03b3b", symbol="star"),
-        text=["This listing, today (new-tenancy estimate)"], textposition="top center",
-        name="This listing, today",
+        mode="markers", marker=dict(size=10, color="#d03b3b", symbol="star"),
+        name="This listing, today (new-tenancy estimate)",
     ))
 fig.update_layout(
     yaxis_title="€/month (this listing's size)", xaxis_title="Year", height=480,
