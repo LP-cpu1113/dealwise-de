@@ -83,6 +83,49 @@ render_metric_row(
     }
 )
 
+purchase_price = object_check.listing.purchase_price or 0.0
+loan_ratio = (result.loan_amount / purchase_price) if purchase_price else 0.0
+
+st.caption(
+    f"**Bankability (LTV) — {result.bankability_ltv_tier}%:** the loan you need "
+    f"({format_currency(result.loan_amount)}) is {loan_ratio:.0%} of the {format_currency(purchase_price)} "
+    f"purchase price. Banks price mortgages in tiers of 80/90/100/110% LTV — the higher the tier, the "
+    f"higher the interest rate you're offered (yours: {result.interest_rate:.2%})."
+)
+st.caption(
+    f"**Monthly cash flow — {format_currency(result.monthly_cash_flow)}:** rent "
+    f"{format_currency(result.monthly_rent)} minus mortgage payment {format_currency(result.monthly_mortgage_payment)} "
+    f"(loan × (Tilgung {buying_power.tilgung_rate:.1%} + interest {result.interest_rate:.2%}) ÷ 12), Hausgeld "
+    f"{format_currency(result.hausgeld_monthly)}, insurance {format_currency(result.insurance_monthly)}, and "
+    f"maintenance reserve {format_currency(result.maintenance_monthly)}. Negative means you'd top this up "
+    f"from savings every month; positive means the property covers itself and more."
+)
+st.caption(
+    f"**Tax estimate (year 1) — {format_currency(result.tax_estimate_year1)}:** annual rental income "
+    f"{format_currency(result.monthly_rent * 12)} minus deductible costs for the year — building "
+    f"depreciation/AfA {format_currency(result.afa_year1)}, mortgage interest {format_currency(result.mortgage_interest_year1)}, "
+    f"plus Hausgeld, insurance and maintenance. Negative = a tax loss you can offset against other income "
+    f"(a tax shield); positive = taxable rental profit."
+)
+st.caption(
+    f"**Equity after 10 years — {format_currency(result.equity_after_10_years)}:** purchase price "
+    f"{format_currency(purchase_price)} minus the loan balance still outstanding after 10 years of paying "
+    f"down principal (Tilgung) at the current rate. Assumes the property's value stays flat — a "
+    f"deliberately conservative estimate that ignores any price appreciation."
+)
+st.caption(
+    f"**Break-even rent — {format_currency(result.break_even_rent)}:** the minimum monthly rent that "
+    f"covers mortgage payment + Hausgeld + insurance + maintenance with nothing left over. Compare it to "
+    f"the {format_currency(result.monthly_rent)}/month rent used in this analysis — the gap between the "
+    f"two is your monthly cash flow above."
+)
+st.caption(
+    f"**Refinancing risk — {result.refinancing_risk}:** based on your {buying_power.fixed_rate_term_years}-year "
+    f"fixed-rate term (Sollzinsbindung) — a shorter term means more exposure to rate changes when it ends — "
+    f"and financing at the {result.bankability_ltv_tier}% LTV tier — the higher the tier, the thinner your "
+    f"equity cushion at refinancing (Anschlussfinanzierung)."
+)
+
 try:
     render_explanation_block(explain_deal_analysis(result))
 except Exception:

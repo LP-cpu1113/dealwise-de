@@ -75,6 +75,7 @@ def analyze_deal(
     monthly_cash_flow = calculate_monthly_cash_flow(
         monthly_rent, monthly_mortgage_payment, hausgeld_monthly, insurance_monthly, maintenance_monthly
     )
+    afa_year1 = calculate_afa_year1(purchase_price, listing.year_built)
     tax_estimate_year1 = calculate_tax_estimate_year1(
         purchase_price,
         listing.year_built,
@@ -117,6 +118,12 @@ def analyze_deal(
         loan_amount=loan_amount,
         interest_rate=interest_rate,
         monthly_rent=monthly_rent,
+        monthly_mortgage_payment=monthly_mortgage_payment,
+        hausgeld_monthly=hausgeld_monthly,
+        insurance_monthly=insurance_monthly,
+        maintenance_monthly=maintenance_monthly,
+        afa_year1=afa_year1,
+        mortgage_interest_year1=mortgage_interest_year1,
     )
 
 
@@ -201,6 +208,15 @@ def calculate_monthly_cash_flow(
     return rent - mortgage_payment - hausgeld - insurance - maintenance_reserve
 
 
+def calculate_afa_year1(purchase_price: float, year_built: int | None) -> float:
+    """Year-1 AfA (building depreciation): buildings pre-1925 get a higher
+    statutory rate (§7 (5) EStG). Land isn't depreciable, hence LAND_VALUE_RATIO
+    is stripped out of the depreciable base first."""
+    afa_rate = AFA_RATE_PRE_1925 if year_built and year_built < 1925 else AFA_RATE_POST_1924
+    depreciable_base = purchase_price * (1 - LAND_VALUE_RATIO)
+    return depreciable_base * afa_rate
+
+
 def calculate_tax_estimate_year1(
     purchase_price: float,
     year_built: int | None,
@@ -217,10 +233,7 @@ def calculate_tax_estimate_year1(
     A simplified estimate — a full Anlage V split (recoverable vs.
     non-recoverable Hausgeld, Instandhaltungsrücklage timing) is Phase 2
     scope (phase2/tax_module)."""
-    afa_rate = AFA_RATE_PRE_1925 if year_built and year_built < 1925 else AFA_RATE_POST_1924
-    depreciable_base = purchase_price * (1 - LAND_VALUE_RATIO)
-    afa_year1 = depreciable_base * afa_rate
-
+    afa_year1 = calculate_afa_year1(purchase_price, year_built)
     total_deductions = afa_year1 + mortgage_interest_year1 + hausgeld_annual + insurance_annual + maintenance_annual
     return annual_rental_income - total_deductions
 
