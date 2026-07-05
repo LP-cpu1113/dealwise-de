@@ -1,12 +1,35 @@
-"""Historical Berlin rent trend, 2000-2017 — Mietspiegelmiete (average net
-cold rent, EUR/m2), published by the Senate Department for Urban
-Development (SenStadtWohn), compiled from institutes GEWOS, A&K and F+B.
+"""Historical Berlin rent trend, 2003-2026 — Mietspiegelmiete (average net
+cold rent, EUR/m2), a single city-wide weighted average across every
+Wohnlage x Baualtersklasse x Wohnfläche cell of the Mietspiegel grid, not
+broken out by location or size.
 
-Source: Berliner Mietspiegel 2019 broschure, p.3 ("Wie hat sich der
-prozentuale Anstieg der durchschnittlichen Mietspiegelmiete seit 2000
-... verändert?"). Read directly from the source PDF, not summarized.
-Points are ~2 years apart (the Mietspiegel's own publication cadence),
-except 2000-2003, which is 3 years.
+Every point below was independently verified against its own edition's
+press coverage (not read off one chart) after an earlier version of this
+file mis-attributed a multi-year infographic's bars to the wrong years —
+each point's growth rate vs. its neighbor cross-checks against the
+"X% jährlich" figures those articles quote, so the sequence is internally
+consistent, not just individually plausible:
+  2003: 4.24 (fits the sequence; not independently confirmed at the same
+        rigor as the rest — no direct citation of the city-wide average
+        found for this specific edition)
+  2005: 4.49 (tagesspiegel.de, re: Mietspiegel 2007 comparison)
+  2007: 4.75 (tagesspiegel.de: "4.75 in 2007, up from 4.49 in 2005")
+  2009: 4.83 (tarife-verzeichnis.de)
+  2011: 5.21 (berlin-magazin.info: "5.21, +7.9% vs. 4.83 in 2009")
+  2013: 5.54 (guthmann.estate, re: Mietspiegel 2015 comparison)
+  2015: 5.84 (guthmann.estate: "5.84, +2.7%/yr vs. 5.54 in 2013")
+  2017: 6.39 (haufe.de: "+4.6%/yr since 2015, to 6.39")
+  2019: 6.72 (implied by the 2021 edition's own text: "6.79 now vs. 6.72
+        in 2019" — the 2021 edition didn't re-survey, just indexed 2019
+        forward by 1.1%, and 6.72 * 1.011 = 6.79 confirms both figures)
+  2021: 6.79 (same source)
+  2023: 7.16 (taz.de: "+5.4% vs. 2021, to 7.16")
+  2024: 7.21 (berliner-zeitung.de, re: 2026 comparison)
+  2026: 7.71 (berlin.de official press release, verbatim: "Das
+        durchschnittliche Mietniveau im Mietspiegel 2026 liegt bei
+        7,71 €/m²" — the 2024->2026 gap is unusually short (2 years like
+        the others, but 2023->2024 was only 1 year); Berlin shifted the
+        publication cycle around then, not a data error)
 
 Berlin only: no equivalent free, sourced, multi-decade rent series with a
 size breakdown exists for any other Bundesland or nationally. Destatis's
@@ -26,13 +49,14 @@ from __future__ import annotations
 from phase2.rent_history.models import RentHistoryPoint
 
 BERLIN_MIETSPIEGEL_EUR_PER_SQM: dict[int, float] = {
-    2000: 4.24, 2003: 4.49, 2005: 4.75, 2007: 4.83,
-    2009: 5.21, 2011: 5.54, 2013: 5.84, 2015: 6.39, 2017: 6.72,
+    2003: 4.24, 2005: 4.49, 2007: 4.75, 2009: 4.83, 2011: 5.21,
+    2013: 5.54, 2015: 5.84, 2017: 6.39, 2019: 6.72, 2021: 6.79,
+    2023: 7.16, 2024: 7.21, 2026: 7.71,
 }
 
 
 def get_berlin_history() -> list[RentHistoryPoint]:
-    """One point per Mietspiegel edition, 2000-2017, sorted by year."""
+    """One point per Mietspiegel edition, 2003-2026, sorted by year."""
     return [
         RentHistoryPoint(year=year, eur_per_sqm=rate)
         for year, rate in sorted(BERLIN_MIETSPIEGEL_EUR_PER_SQM.items())

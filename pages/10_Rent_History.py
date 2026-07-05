@@ -105,7 +105,7 @@ fig.update_layout(
 st.plotly_chart(fig, use_container_width=True)
 
 st.caption(
-    f"Fitted on {len(history)} Mietspiegel data points (2000-{years[-1]}, ~2 years apart) using Holt's "
+    f"Fitted on {len(history)} Mietspiegel data points ({years[0]}-{years[-1]}, ~2 years apart) using Holt's "
     "linear trend method — the same method used for the mortgage rate forecast (see pages/8_Rate_Forecast.py). "
     "With this few points and no macro inputs (interest rates, wages, construction supply), treat this as a "
     "trend extrapolation, not a prediction."
