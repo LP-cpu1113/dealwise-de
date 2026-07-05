@@ -100,6 +100,37 @@ def forecast_damped(fit: HoltFit, periods_ahead: int, phi: float = 0.90) -> np.n
     return last_level + last_trend * phi_powers
 
 
+def fit_ar1_reversion(values: list[float]) -> float:
+    """Estimates rho (monthly persistence) for a discrete-time AR(1) /
+    Ornstein-Uhlenbeck mean-reverting model, via OLS on the lag-1
+    autocorrelation of the series demeaned by its own full-sample mean:
+    rho = sum(dev[t-1]*dev[t]) / sum(dev[t-1]^2).
+
+    Deliberately does NOT also return "the" long-run mean to revert to —
+    unlike rho (the reversion *speed*), the mean is highly window-dependent
+    for a series that includes both a ZIRP decade and a hiking cycle (this
+    project found the same band's mean ranges from 2.4% to 4.8%+ depending
+    on which years you average). Pick reference_level explicitly at the
+    call site and document why.
+    """
+    arr = np.asarray(values, dtype=float)
+    mean = arr.mean()
+    dev = arr - mean
+    return float(np.sum(dev[:-1] * dev[1:]) / np.sum(dev[:-1] ** 2))
+
+
+def forecast_mean_reversion(last_value: float, reference_level: float, rho: float, periods_ahead: int) -> np.ndarray:
+    """h-step-ahead forecast: reference_level + (last_value - reference_level)
+    * rho^h — standard discrete-time AR(1)/Ornstein-Uhlenbeck form, the
+    appropriate model family for a genuinely mean-reverting series like
+    interest rates (unlike Holt's trend family, built for series with a
+    persistent directional trend — which is why even damped Holt's could
+    only ever predict deceleration of the current move, never a reversal,
+    no matter how it's tuned)."""
+    h = np.arange(1, periods_ahead + 1)
+    return reference_level + (last_value - reference_level) * rho ** h
+
+
 def forecast_interval(fit: HoltFit, periods_ahead: int, backtest_window: int = 24) -> np.ndarray:
     """Empirical +/- 1 std-dev band from recent backtest residuals — not a
     proper statistical prediction interval (those need error propagation

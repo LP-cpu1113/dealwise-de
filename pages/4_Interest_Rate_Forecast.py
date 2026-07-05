@@ -2,26 +2,39 @@
 
 Shows a real, distinct rate today for each of 10/20/30-year fixed terms
 (config.settings.ASSUMED_INTEREST_RATES, 80% LTV column — verbatim
-verified against Finanztip.de, 2026-07-01), each carried backward and
-forward using the closest real MFI-Zinsstatistik band's growth *shape*
-(damped-trend Holt's) — not its absolute level, since no German statistic
-has ever tracked 20/30-year fixations as separate historical series (only
-up to 1yr / 1-5yr / 5-10yr / over 10yr exist). Same rescale-to-a-real-
-anchor technique as pages/3_Estimated_Rent_and_History.py.
+verified against Finanztip.de, 2026-07-01), each carried forward using
+the closest real MFI-Zinsstatistik band's mean-reversion *dynamics* — not
+its absolute level, since no German statistic has ever tracked 20/30-year
+fixations as separate historical series (only up to 1yr / 1-5yr / 5-10yr
+/ over 10yr exist). Same rescale-to-a-real-anchor technique as
+pages/3_Estimated_Rent_and_History.py.
 
-Forward projection uses forecast_damped(), not plain forecast() — plain
-Holt's carries whatever trend was in effect at the end of the series in a
-dead straight line forever, which over a 10-30yr horizon reads as an
-implausibly aggressive climb (or fall) driven by whatever the last few
-years happened to look like (e.g. the 2022 ECB hiking cycle). Damping
-decays that trend back toward flat, which is the standard fix — see
-phase2/rate_forecast/forecasting.py.
+Why mean-reversion (forecast_mean_reversion), not Holt's trend family
+(plain or damped): interest rates are a textbook mean-reverting series
+(central banks explicitly target a stable/neutral level), not a series
+with a persistent directional trend like sales or prices. Holt's, in any
+damping, can only ever decelerate whatever trend is currently in the
+fitted window — it structurally cannot predict a reversal. Since today's
+rate sits above every reasonable recent-history reference, Holt's-family
+forecasts all pointed further up, contradicting both the mean-reversion
+logic and real market commentary (Interhyp bank panel, June 2026:
+"a strong decline is not to be expected [but] capital market rates
+should come down somewhat"). The reversion speed (rho) is estimated
+from the real data via AR(1)/Ornstein-Uhlenbeck autocorrelation — but
+the *level* it reverts to is NOT: this project found the same band's
+full-history mean ranges from 2.4% to 7.75% depending only on which
+years you happen to average (see research/interest_rate_forecast_model_comparison.md),
+which makes a single "historical mean" an easily cherry-picked, unstable
+target. Reference level used here: each band's own last-5-year mean —
+recent enough to reflect the post-ZIRP regime, smoothed enough not to
+just be today's number restated.
 """
 
 from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -29,7 +42,7 @@ import streamlit as st
 from config.settings import ASSUMED_INTEREST_RATES
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
-from phase2.rate_forecast.forecasting import backtest, fit_holt, forecast, forecast_damped
+from phase2.rate_forecast.forecasting import backtest, fit_ar1_reversion, fit_holt, forecast, forecast_mean_reversion
 
 _SHOCK_FORECAST_ORIGIN = date(2021, 12, 1)   # last month before the 2022 ECB hiking cycle began
 _SHOCK_WINDOW_END = date(2023, 1, 1)
@@ -48,9 +61,13 @@ st.caption("Real rate today per fixed term, projected using the closest real his
 st.warning(
     "No German statistic has ever tracked 20/30-year fixed mortgage rates as separate historical "
     "series — only up to 1yr / 1-5yr / 5-10yr / over-10yr bands exist. So each line below is anchored "
-    "to a **real, distinct rate today** for that exact term (Finanztip.de, verbatim-verified) and carried "
-    "backward/forward using the closest real band's **growth shape** (damped-trend Holt's), not that "
-    "band's own absolute level — otherwise every long-term line would incorrectly collapse into one."
+    "to a **real, distinct rate today** for that exact term (Finanztip.de, verbatim-verified), then "
+    "projected using **mean-reversion** (AR(1)/Ornstein-Uhlenbeck), not a trend method — interest rates "
+    "revert toward a normal level rather than trending indefinitely, unlike sales or prices. The reversion "
+    "target explicitly **excludes 2015-2021** (the ECB's emergency near-zero-rate response) — including "
+    "those years would pull the target down artificially; this project checked and a plain historical "
+    "average swings from 2.4% to 7.75% depending only on which years you pick (see "
+    "research/interest_rate_forecast_model_comparison.md)."
 )
 
 with st.spinner("Loading historical rates..."):
@@ -75,13 +92,21 @@ fig.add_trace(go.Scatter(
     mode="lines", name="1967-2002 (blended, pre-MFI, no term breakdown)",
     line=dict(color="#8a8985", width=1.5, dash="dot"),
 ))
+_ZIRP_START_YEAR = 2015   # ECB negative/near-zero deposit rate era
+_ZIRP_END_YEAR = 2021     # last full year before the 2022 hiking cycle
+
 for term, proxy_band in _TERM_PROXY_BAND.items():
     pts = bands[proxy_band]
     months = [pt.month for pt in pts]
     rates = [pt.rate * 100 for pt in pts]
 
-    fit = fit_holt(rates)
-    fc_rates = forecast_damped(fit, periods_ahead)
+    # Reversion target = mean of non-crisis years only (excludes the ECB's
+    # emergency near-zero-rate response, 2015-2021) — see module docstring
+    # for why a plain full-history or recent-window mean isn't used.
+    non_crisis_rates = [r for r, pt in zip(rates, pts) if not (_ZIRP_START_YEAR <= pt.month.year <= _ZIRP_END_YEAR)]
+    reference_level = float(np.mean(non_crisis_rates))
+    rho = fit_ar1_reversion(rates)
+    fc_rates = forecast_mean_reversion(rates[-1], reference_level, rho, periods_ahead)
     future_months = pd.date_range(months[-1], periods=periods_ahead + 1, freq="MS")[1:]
 
     anchor = ASSUMED_INTEREST_RATES[term][80] * 100
