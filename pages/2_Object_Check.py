@@ -41,7 +41,7 @@ if buying_power is None:
 
 # ── URL input + scrape ────────────────────────────────────────────────────────
 
-url = st.text_input("Listing URL")
+url = st.text_input("Listing URL", key="listing_url")
 scrape_clicked = st.button("Analyze listing", type="primary")
 
 listing: ListingData | None = None
@@ -57,26 +57,28 @@ if scrape_clicked and url:
 
 with st.expander("Enter listing details manually", expanded=listing is None and scrape_clicked):
     with st.form("manual_listing_form"):
-        purchase_price = st.number_input("Purchase price (€)", min_value=0.0, step=1000.0)
-        living_area_sqm = st.number_input("Living area (m²)", min_value=0.0, step=1.0)
-        rooms = st.number_input("Number of rooms", min_value=0.0, step=0.5)
-        year_built = st.number_input("Year built", min_value=1800, max_value=2100, step=1)
+        purchase_price = st.number_input("Purchase price (€)", min_value=0.0, step=1000.0, key="manual_purchase_price")
+        living_area_sqm = st.number_input("Living area (m²)", min_value=0.0, step=1.0, key="manual_living_area_sqm")
+        rooms = st.number_input("Number of rooms", min_value=0.0, step=0.5, key="manual_rooms")
+        year_built = st.number_input("Year built", min_value=1800, max_value=2100, step=1, key="manual_year_built")
         last_renovated_year = st.number_input(
-            "Last renovated year (0 = unknown/never)", min_value=0, max_value=2100, step=1
+            "Last renovated year (0 = unknown/never)", min_value=0, max_value=2100, step=1, key="manual_last_renovated_year"
         )
-        energy_class = st.selectbox("Energy class", ["A+", "A", "B", "C", "D", "E", "F", "G", "H", "Unknown"])
-        location = st.text_input("Location / district")
-        listed_rent = st.number_input("Listed rent (€/month, if known)", min_value=0.0, step=50.0)
-        hausgeld = st.number_input("Hausgeld (€/month, if known)", min_value=0.0, step=10.0)
+        energy_class = st.selectbox(
+            "Energy class", ["A+", "A", "B", "C", "D", "E", "F", "G", "H", "Unknown"], key="manual_energy_class"
+        )
+        location = st.text_input("Location / district", key="manual_location")
+        listed_rent = st.number_input("Listed rent (€/month, if known)", min_value=0.0, step=50.0, key="manual_listed_rent")
+        hausgeld = st.number_input("Hausgeld (€/month, if known)", min_value=0.0, step=10.0, key="manual_hausgeld")
 
         amenity_col1, amenity_col2, amenity_col3 = st.columns(3)
         _TRI_STATE = ["Unknown", "Yes", "No"]
         with amenity_col1:
-            kitchen_choice = st.selectbox("Fitted kitchen (Einbauküche)?", _TRI_STATE)
+            kitchen_choice = st.selectbox("Fitted kitchen (Einbauküche)?", _TRI_STATE, key="manual_kitchen_choice")
         with amenity_col2:
-            balcony_choice = st.selectbox("Balcony/terrace?", _TRI_STATE)
+            balcony_choice = st.selectbox("Balcony/terrace?", _TRI_STATE, key="manual_balcony_choice")
         with amenity_col3:
-            elevator_choice = st.selectbox("Elevator?", _TRI_STATE)
+            elevator_choice = st.selectbox("Elevator?", _TRI_STATE, key="manual_elevator_choice")
 
         manual_submitted = st.form_submit_button("Use manual data")
 
@@ -115,6 +117,7 @@ if listing is not None:
         "Bundesland (override if the detection above is wrong or missing)",
         BUNDESLAND_OPTIONS,
         index=(BUNDESLAND_OPTIONS.index(detected_bundesland) if detected_bundesland in BUNDESLAND_OPTIONS else 0),
+        key="bundesland_override",
     )
     if bundesland_override != "Unknown (use national average)":
         listing = listing.model_copy(update={"bundesland": bundesland_override})

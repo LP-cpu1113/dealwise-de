@@ -34,18 +34,21 @@ col1, col2 = st.columns(2)
 
 with col1:
     st.markdown("**Income**")
-    net_monthly_salary = st.number_input("Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0)
+    net_monthly_salary = st.number_input(
+        "Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0, key="net_monthly_salary"
+    )
     gross_monthly_salary = st.number_input(
         "Your gross monthly salary — before taxes (€, optional)",
         min_value=0.0,
         step=100.0,
         help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
+        key="gross_monthly_salary",
     )
     partner_net_salary = st.number_input(
-        "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0
+        "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0, key="partner_net_salary"
     )
     partner_gross_salary = st.number_input(
-        "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0
+        "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0, key="partner_gross_salary"
     )
 
     st.markdown("**Monthly expenses**")
@@ -53,6 +56,7 @@ with col1:
         "Where do you currently live?",
         ["Renting", "Own it — paid off", "Own it — still paying a mortgage"],
         help="Just picks which field below is relevant — doesn't affect the calculation by itself.",
+        key="housing_situation",
     )
 
     current_rent = 0.0
@@ -63,32 +67,42 @@ with col1:
     _LOAN_LABEL = "Existing loan/credit payments — car, consumer/personal/student loans, alimony (€/month)"
 
     if housing_situation == "Renting":
-        current_rent = st.number_input("Current rent — reduces what you can afford until you buy (€/month)", min_value=0.0, step=50.0)
-        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0)
+        current_rent = st.number_input(
+            "Current rent — reduces what you can afford until you buy (€/month)",
+            min_value=0.0, step=50.0, key="current_rent",
+        )
+        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0, key="existing_loan_payments")
     elif housing_situation == "Own it — still paying a mortgage":
         st.markdown("Current home — same idea as an investment property below (Nachbeleihung unlocks equity):")
         home_col1, home_col2 = st.columns(2)
         with home_col1:
-            current_home_value = st.number_input("Current home's market value (€)", min_value=0.0, step=5000.0)
-            current_home_remaining_loan = st.number_input("Remaining mortgage balance (€)", min_value=0.0, step=5000.0)
+            current_home_value = st.number_input(
+                "Current home's market value (€)", min_value=0.0, step=5000.0, key="current_home_value"
+            )
+            current_home_remaining_loan = st.number_input(
+                "Remaining mortgage balance (€)", min_value=0.0, step=5000.0, key="current_home_remaining_loan"
+            )
         with home_col2:
             current_home_loan_payment = st.number_input(
-                "Monthly mortgage payment (€/month)", min_value=0.0, step=50.0
+                "Monthly mortgage payment (€/month)", min_value=0.0, step=50.0, key="current_home_loan_payment"
             )
         existing_loan_payments = st.number_input(
             "Other existing loan/credit payments — car, consumer/personal/student loans, alimony, not the mortgage above (€/month)",
-            min_value=0.0, step=50.0,
+            min_value=0.0, step=50.0, key="existing_loan_payments",
         )
     else:
-        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0)
+        existing_loan_payments = st.number_input(_LOAN_LABEL, min_value=0.0, step=50.0, key="existing_loan_payments")
     st.markdown("**Savings**")
-    available_savings = st.number_input("Available savings (€)", min_value=0.0, step=1000.0)
+    available_savings = st.number_input(
+        "Available savings (€)", min_value=0.0, step=1000.0, key="available_savings"
+    )
 
 with col2:
     st.markdown("**Mortgage parameters**")
     fixed_rate_term_years = st.select_slider(
         "Fixed rate term (years)", options=[10, 15, 20, 25, 30], value=10,
         help="Shorter terms get the lowest rate (see Bank Comparison) and the biggest loan today — but leave more outstanding to refinance later.",
+        key="fixed_rate_term_years",
     )
     tilgung_rate = st.number_input(
         "Tilgung rate (%)",
@@ -99,6 +113,7 @@ with col2:
         format="%.1f",
         help="Annual amortization rate, e.g. 2.2%. Starts at the minimum (1.0%), since a lower "
         "Tilgung rate leaves more of each payment for interest, supporting the biggest loan.",
+        key="tilgung_rate_pct",
     ) / 100
 
 st.divider()
