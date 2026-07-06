@@ -148,4 +148,4 @@ if save_clicked:
         )
     )
     st.success(f"Added \"{label}\" to Deal Comparison.")
-    st.page_link("pages/9_Deal_Comparison.py", label="→ View Deal Comparison")
+    st.page_link("pages/7_Deal_Comparison.py", label="→ View Deal Comparison")
