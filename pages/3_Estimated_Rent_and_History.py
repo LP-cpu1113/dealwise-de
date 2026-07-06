@@ -18,6 +18,7 @@ import streamlit as st
 from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from phase2.rate_forecast.forecasting import fit_holt, forecast
 from phase2.rent_history.historical import ROOM_COUNT_SQM_RANGE, get_berlin_history
+from phase2.rent_model.model import train as train_rent_model
 from scraping.rent_comps import estimate_rent
 from utils.formatting import format_currency
 from utils.session_state import get_object_check
@@ -41,6 +42,54 @@ with st.spinner("Estimating current rent for this listing..."):
 
 st.metric("Estimated rent for this listing today", f"{format_currency(current_rent or 0)}/month")
 st.caption(f"Based on {current_source}.")
+
+with st.expander("Model diagnostics — how the underlying rent model was trained (technical)"):
+    st.caption(
+        "Hedonic rent-per-sqm regression, trained on real scraped Kleinanzeigen comps — one of the "
+        "fallback tiers behind the estimate above (see scraping/rent_comps.py's tier order)."
+    )
+    st.warning(
+        "R² here is modest (real, noisy scraped data — 290 rows, only Berlin has district-level "
+        "location detail, everything else is one postal code per city). Shown as-is, not inflated — "
+        "see phase2/rent_model/model.py for exactly what went into it."
+    )
+    with st.spinner("Training on real Kleinanzeigen rental comps..."):
+        rent_model_result = train_rent_model()
+
+    diag_col1, diag_col2 = st.columns(2)
+    with diag_col1:
+        st.metric("Linear Regression R²", f"{rent_model_result.linear_eval.r2:.3f}")
+        st.metric("Linear Regression MAE", f"{rent_model_result.linear_eval.mae:.2f} €/m²")
+    with diag_col2:
+        st.metric("Random Forest R²", f"{rent_model_result.forest_eval.r2:.3f}")
+        st.metric("Random Forest MAE", f"{rent_model_result.forest_eval.mae:.2f} €/m²")
+    st.caption(
+        f"Trained on {rent_model_result.linear_eval.n_train} rows, tested on {rent_model_result.linear_eval.n_test} "
+        f"held-out rows (80/20 split). {rent_model_result.n_removed_as_outliers} rows removed as IQR "
+        "outliers on price/m² before fitting."
+    )
+
+    diag_fig = go.Figure()
+    diag_fig.add_trace(go.Scatter(
+        x=rent_model_result.test_actual, y=rent_model_result.test_predicted_linear, mode="markers",
+        marker=dict(color="#2a78d6", size=8), name="Test properties",
+    ))
+    diag_min = min(rent_model_result.test_actual.min(), rent_model_result.test_predicted_linear.min())
+    diag_max = max(rent_model_result.test_actual.max(), rent_model_result.test_predicted_linear.max())
+    diag_fig.add_trace(go.Scatter(
+        x=[diag_min, diag_max], y=[diag_min, diag_max], mode="lines",
+        line=dict(color="#8a8985", dash="dash"), name="Perfect prediction",
+    ))
+    diag_fig.update_layout(
+        xaxis_title="Actual rent (€/m²)", yaxis_title="Predicted rent (€/m²)", height=400,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02),
+    )
+    st.plotly_chart(diag_fig, use_container_width=True)
+
+    st.caption("Linear model coefficients — how much each feature moves the predicted €/m² rate, holding the others fixed.")
+    st.table(
+        [{"Feature": name, "Coefficient": f"{coef:+.3f}"} for name, coef in rent_model_result.coefficients.items()]
+    )
 
 if (listing.bundesland or "").strip().lower() != "berlin":
     st.info(
