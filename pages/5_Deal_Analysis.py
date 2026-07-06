@@ -132,11 +132,11 @@ except Exception:
     st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
 
 st.divider()
-st.subheader("Save to Portfolio")
+st.subheader("Save for Comparison")
 with st.form("save_to_portfolio_form"):
     default_label = object_check.listing.location or f"€{format_currency(object_check.listing.purchase_price or 0)} listing"
     label = st.text_input("Name this property", value=default_label)
-    save_clicked = st.form_submit_button("Add to Portfolio")
+    save_clicked = st.form_submit_button("Add to Comparison")
 
 if save_clicked:
     add_to_portfolio(
@@ -147,5 +147,5 @@ if save_clicked:
             deal_analysis=result,
         )
     )
-    st.success(f"Added \"{label}\" to your portfolio.")
-    st.page_link("pages/9_Portfolio_Dashboard.py", label="→ View Portfolio Dashboard")
+    st.success(f"Added \"{label}\" to Deal Comparison.")
+    st.page_link("pages/9_Deal_Comparison.py", label="→ View Deal Comparison")

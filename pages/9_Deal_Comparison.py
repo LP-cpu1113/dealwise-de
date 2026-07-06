@@ -1,10 +1,14 @@
-"""Phase 2 — Portfolio Dashboard.
+"""Phase 2 — Deal Comparison.
 
-Aggregates every property saved from Step 3 (Deal Analysis) into one
-comparison view. Persisted in SQLite (phase2/portfolio_dashboard/storage.py)
-— unlike Steps 1-3's session_state, this survives a browser refresh or app
-restart (as long as the DB file's path isn't wiped — see core/db.py's
-Railway caveat).
+Aggregates every property saved from Deal Analysis into one comparison
+view. Persisted in SQLite (phase2/portfolio_dashboard/storage.py) — unlike
+Steps 1-3's session_state, this survives a browser refresh or app restart
+(as long as the DB file's path isn't wiped — see core/db.py's Railway
+caveat).
+
+Named "Deal Comparison", not "Portfolio": these are analyzed candidate
+listings being compared side by side, not properties you've actually
+bought — "portfolio" implies ownership, which isn't what this is.
 """
 
 from __future__ import annotations
@@ -15,15 +19,15 @@ import streamlit as st
 from utils.formatting import format_currency
 from utils.session_state import get_portfolio, remove_from_portfolio
 
-st.set_page_config(page_title="Portfolio — DealWise", page_icon="🏠", layout="wide")
-st.title("Portfolio Dashboard")
-st.caption("Compare every property you've saved from Step 3 — Deal Analysis.")
+st.set_page_config(page_title="Deal Comparison — DealWise", page_icon="🏠", layout="wide")
+st.title("Deal Comparison")
+st.caption("Compare every property you've saved from Deal Analysis, side by side.")
 
 portfolio = get_portfolio()
 
 if not portfolio:
-    st.info("No properties saved yet. Run Step 3 — Deal Analysis on a listing, then use "
-             "\"Save to Portfolio\" to add it here.")
+    st.info("No properties saved yet. Run Deal Analysis on a listing, then use "
+             "\"Add to Comparison\" to add it here.")
     st.page_link("pages/5_Deal_Analysis.py", label="→ Go to Deal Analysis")
     st.stop()
 
