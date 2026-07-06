@@ -32,6 +32,7 @@ just be today's number restated.
 
 from __future__ import annotations
 
+import statistics
 from datetime import date
 
 import numpy as np
@@ -40,6 +41,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from config.settings import ASSUMED_INTEREST_RATES
+from phase2.bank_comparison.scraper import get_bank_rates
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
 from phase2.rate_forecast.forecasting import backtest, fit_ar1_reversion, fit_holt, forecast, forecast_mean_reversion
@@ -164,10 +166,6 @@ fig.update_layout(
     legend=dict(orientation="h", yanchor="bottom", y=1.02),
 )
 st.plotly_chart(fig, use_container_width=True)
-st.page_link(
-    "pages/7_Mortgage_Rate_History.py",
-    label="→ See the full 1967-present history (raw, unscaled official rates)",
-)
 st.caption(
     "Colored solid = real per-term "
     "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = 3 named "
@@ -179,6 +177,51 @@ st.caption(
     "than an edge case. Red stars = today's real, distinct rate per term "
     "(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column)."
 )
+
+with st.expander("Full raw historical data, 1967-present (technical, unscaled)"):
+    st.caption(
+        "Every line above is rescaled to a specific term's real rate today. This shows the same "
+        "underlying data **as officially published**, with no rescaling — two sources stitched at "
+        "2003, not one continuous series: 1967-2002 (grey) is a single blended rate, no term "
+        "breakdown, and its own definition changes twice within that range (Bundesbank \"Lange "
+        "Zeitreihen\"). 2003-present (color) is the real MFI-Zinsstatistik by fixation band. The two "
+        "are \"only very limitedly comparable\" per Bundesbank's own documentation."
+    )
+    with st.spinner("Loading current bank rates for comparison..."):
+        bank_rates, bank_scraped_at = get_bank_rates()
+
+    raw_fig = go.Figure()
+    pre_mfi_sorted = sorted(get_pre_mfi_history(), key=lambda p: p.month)
+    raw_fig.add_trace(go.Scatter(
+        x=[p.month for p in pre_mfi_sorted], y=[p.rate * 100 for p in pre_mfi_sorted],
+        mode="lines", line=dict(color="#4a4a4a", width=2, dash="dot"), name="1967-2002 (blended, pre-MFI)",
+    ))
+    for band_name, band_pts in bands.items():
+        raw_fig.add_trace(go.Scatter(
+            x=[pt.month for pt in band_pts], y=[pt.rate * 100 for pt in band_pts],
+            mode="lines", line=dict(width=2), name=band_name,
+        ))
+    if bank_rates:
+        today_avg = statistics.mean(r.effective_rate for r in bank_rates)
+        latest_month = max(pt.month for pt in points) if points else None
+        if latest_month:
+            raw_fig.add_trace(go.Scatter(
+                x=[latest_month], y=[today_avg * 100], mode="markers+text",
+                marker=dict(size=14, color="red", symbol="star"), text=["Today (bank comparison avg)"],
+                textposition="top center", name="Today (bank comparison avg)",
+            ))
+    raw_fig.update_layout(
+        yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=450,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02),
+    )
+    st.plotly_chart(raw_fig, use_container_width=True)
+    st.caption(f"2003-present data last fetched: {fetched_at.strftime('%Y-%m-%d %H:%M UTC')}.")
+    if bank_rates:
+        st.caption(
+            f"Red star: average of {len(bank_rates)} rates from the Bank Comparison page "
+            f"({today_avg:.2%}) — a real-world cross-check against the official series above, not "
+            "itself part of the Bundesbank data."
+        )
 
 st.subheader("Historical stress test: the 2022 rate shock")
 st.caption(
