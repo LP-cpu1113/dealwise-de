@@ -223,3 +223,6 @@ __marimo__/
 
 # Local research notes/docs — not part of the app, never committed
 /research/
+
+# Claude Code's own local session/permission state — not project code
+/.claude/
