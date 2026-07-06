@@ -40,13 +40,13 @@ def test_project_anlage_v_uses_higher_afa_for_pre_1925():
     old = project_anlage_v(
         purchase_price=200000, year_built=1900, annual_rental_income=12000,
         loan_amount=150000, interest_rate=0.04, tilgung_rate=0.02,
-        hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        hausgeld_net_annual=400, insurance_annual=200,
         annual_gross_household_income=60000, years=1,
     )
     new = project_anlage_v(
         purchase_price=200000, year_built=2000, annual_rental_income=12000,
         loan_amount=150000, interest_rate=0.04, tilgung_rate=0.02,
-        hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        hausgeld_net_annual=400, insurance_annual=200,
         annual_gross_household_income=60000, years=1,
     )
     assert old[0].afa > new[0].afa
@@ -56,7 +56,7 @@ def test_project_anlage_v_interest_declines_as_loan_amortizes():
     rows = project_anlage_v(
         purchase_price=300000, year_built=2000, annual_rental_income=12000,
         loan_amount=250000, interest_rate=0.04, tilgung_rate=0.02,
-        hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        hausgeld_net_annual=400, insurance_annual=200,
         annual_gross_household_income=60000, years=5,
     )
     interest_by_year = [r.mortgage_interest for r in rows]
@@ -67,7 +67,7 @@ def test_project_anlage_v_tax_impact_matches_taxable_result_times_rate():
     rows = project_anlage_v(
         purchase_price=200000, year_built=2000, annual_rental_income=12000,
         loan_amount=150000, interest_rate=0.04, tilgung_rate=0.02,
-        hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        hausgeld_net_annual=400, insurance_annual=200,
         annual_gross_household_income=60000, years=3,
     )
     rate = marginal_tax_rate(60000)

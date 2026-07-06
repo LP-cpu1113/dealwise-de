@@ -8,17 +8,15 @@ showed the deductible amount itself.
 
 from __future__ import annotations
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from config.settings import ASSUMED_HAUSGELD_MONTHLY_PER_SQM, ASSUMED_INSURANCE_ANNUAL_PER_SQM, ASSUMED_MAINTENANCE_MONTHLY_PER_SQM
-from phase2.rate_forecast.forecasting import fit_holt, forecast
+from config.settings import STAFFELMIETE_TYPICAL_ANNUAL_GROWTH
 from phase2.rate_forecast.mortgage_projection import project_mortgage_rate
-from phase2.rent_history.historical import get_berlin_history
 from phase2.tax_module.income_tax import marginal_tax_rate
 from phase2.tax_module.projection import project_anlage_v
 from utils.formatting import format_currency
-from utils.persistence import load_form_state
 from utils.session_state import get_buying_power, get_deal_analysis, get_object_check
 
 st.set_page_config(page_title="Tax Module — DealWise", page_icon="🏠", layout="wide")
@@ -35,43 +33,29 @@ if not (object_check and deal_analysis and buying_power):
 
 st.warning(
     "**Applies only if this property will be rented out (Vermietung), not lived in yourself "
-    "(Eigennutzung).** Every deduction below — AfA, mortgage interest, Hausgeld, insurance, "
-    "maintenance — is specific to Anlage V rental income. None of it applies to a self-occupied "
-    "home: there's no rental income to deduct against, and AfA on an owner-occupied home isn't "
-    "deductible under German tax law at all."
+    "(Eigennutzung).** Every deduction below — AfA, mortgage interest, Hausgeld, insurance — is "
+    "specific to Anlage V rental income. None of it applies to a self-occupied home: there's no "
+    "rental income to deduct against, and AfA on an owner-occupied home isn't deductible under "
+    "German tax law at all."
 )
 
 listing = object_check.listing
-is_berlin = (listing.bundesland or "").strip().lower() == "berlin"
 
 st.warning(
-    "Simplified projection, two parts of which are no longer flat: rental income can grow year over "
-    "year (Berlin only — real Mietspiegel-based trend; elsewhere still flat, no equivalent sourced "
-    "trend exists yet), and the mortgage interest rate can change once, at Anschlussfinanzierung, "
-    "using the same real mean-reversion model as the Interest Rate Forecast page. Hausgeld, insurance "
-    "and maintenance are still held flat (no cost inflation). The marginal tax rate is fixed at year "
-    "1's level. Gross household income stands in for zvE (taxable income) — Werbungskostenpauschale, "
-    "Sonderausgaben, and other deductions that would normally lower zvE aren't modeled. See "
-    "phase2/tax_module/income_tax.py for the exact §32a EStG formula used."
+    "Simplified projection: rent grows a fixed rate every year, the interest "
+    "rate can change once at refinancing, Hausgeld/insurance are held flat (no inflation), and your "
+    "tax rate is fixed at today's income level for the whole projection."
 )
-
-_saved_buying_power_form = load_form_state("buying_power_form")
-_default_gross = (
-    (_saved_buying_power_form.get("gross_monthly_salary") or 0.0)
-    + (_saved_buying_power_form.get("partner_gross_salary") or 0.0)
-) * 12
 
 with st.form("tax_module_form"):
     annual_gross_income = st.number_input(
-        "Combined annual gross household income (€)",
+        "Combined annual household income — before taxes (€/year)",
         min_value=0.0,
         step=1000.0,
-        value=_default_gross if _default_gross > 0 else 60000.0,
+        value=60000.0,
         help="Used only to look up the marginal tax rate (Grenzsteuersatz) — a stand-in for zvE. "
-        "Pre-filled from your gross salary in Step 1 (Buying Power), if entered there — override if needed.",
+        "Gross, not net — before income tax, Soli, and social contributions.",
     )
-    if _default_gross > 0:
-        st.caption(f"Pre-filled from Buying Power: {format_currency(_default_gross)}/year gross.")
     splitting = st.checkbox(
         "Married, filing jointly (Ehegattensplitting)",
         help="Applies the Splittingtarif — Grundtarif on half the combined income, doubled.",
@@ -80,24 +64,14 @@ with st.form("tax_module_form"):
     submitted = st.form_submit_button("Project Anlage V", type="primary")
 
 if submitted:
-    living_area = listing.living_area_sqm or 0.0
-    listing_hausgeld = listing.hausgeld
-    hausgeld_annual = (listing_hausgeld if listing_hausgeld is not None else living_area * ASSUMED_HAUSGELD_MONTHLY_PER_SQM) * 12
-    insurance_annual = living_area * ASSUMED_INSURANCE_ANNUAL_PER_SQM
-    maintenance_annual = living_area * ASSUMED_MAINTENANCE_MONTHLY_PER_SQM * 12
+    # Reuse Deal Analysis's own already-computed figures instead of
+    # re-deriving them here — keeps this page's numbers consistent with
+    # what Deal Analysis shows for the same listing (see hausgeld_net_monthly's
+    # docstring in core/deal_analysis.py for why it's not the full Hausgeld).
+    hausgeld_net_annual = deal_analysis.hausgeld_net_monthly * 12
+    insurance_annual = deal_analysis.insurance_monthly * 12
 
-    rent_growth_rates = None
-    if is_berlin:
-        history = get_berlin_history()
-        eur_per_sqm = [p.eur_per_sqm for p in sorted(history, key=lambda p: p.year)]
-        fit = fit_holt(eur_per_sqm)
-        fc = forecast(fit, years - 1) if years > 1 else []
-        last_value = eur_per_sqm[-1]
-        rent_growth_rates = []
-        prev = last_value
-        for v in fc:
-            rent_growth_rates.append(v / prev if prev else 1.0)
-            prev = v
+    rent_growth_rates = [1 + STAFFELMIETE_TYPICAL_ANNUAL_GROWTH] * (years - 1)
 
     fixed_term = buying_power.fixed_rate_term_years
     refi_interest_rate = None
@@ -111,9 +85,8 @@ if submitted:
         loan_amount=deal_analysis.loan_amount,
         interest_rate=deal_analysis.interest_rate,
         tilgung_rate=buying_power.tilgung_rate,
-        hausgeld_annual=hausgeld_annual,
+        hausgeld_net_annual=hausgeld_net_annual,
         insurance_annual=insurance_annual,
-        maintenance_annual=maintenance_annual,
         annual_gross_household_income=annual_gross_income,
         splitting=splitting,
         years=years,
@@ -134,10 +107,11 @@ if submitted:
     else:
         st.caption(f"Your fixed-rate term ({fixed_term} years) covers the whole {years}-year projection — no rate change assumed.")
 
-    if is_berlin:
-        st.caption("Rental income grows year over year using Berlin's real Mietspiegel trend (Holt's method) — not held flat.")
-    else:
-        st.caption(f"Rental income held flat — no sourced rent-growth trend exists yet for {listing.bundesland or 'this Bundesland'}.")
+    st.caption(
+        f"Rental income grows {STAFFELMIETE_TYPICAL_ANNUAL_GROWTH:.0%}/year — a typical Staffelmiete "
+        "assumption, not this listing's real contract. A real Staffelmiete must state exact euro "
+        "amounts in the contract itself (§557a BGB)."
+    )
 
     fig = go.Figure()
     fig.add_trace(go.Bar(x=[r.year for r in rows], y=[r.taxable_result for r in rows], name="Taxable result (€)"))
@@ -149,6 +123,12 @@ if submitted:
     if fixed_term < years:
         fig.add_vline(x=fixed_term + 0.5, line_dash="dot", line_color="#8a8985")
         fig.add_annotation(x=fixed_term + 0.5, y=1, yref="paper", text="Anschlussfinanzierung", showarrow=False, yshift=10)
+
+    _payoff_year = next((r.year for r in rows if r.mortgage_interest <= 0), None)
+    if _payoff_year is not None and _payoff_year > 1:
+        fig.add_vline(x=_payoff_year - 0.5, line_dash="dot", line_color="#3fa66e")
+        fig.add_annotation(x=_payoff_year - 0.5, y=1, yref="paper", text="Loan fully repaid", showarrow=False, yshift=-10)
+
     fig.update_layout(
         yaxis_title="€ per year",
         xaxis_title="Year",
@@ -156,21 +136,75 @@ if submitted:
         legend=dict(orientation="h", yanchor="bottom", y=1.02),
     )
     st.plotly_chart(fig, use_container_width=True)
+    if _payoff_year is not None and _payoff_year > 1:
+        st.caption(
+            f"**Loan fully repaid in year {_payoff_year}** — no more interest to deduct, so taxable "
+            "result usually jumps up from here. Only Hausgeld, insurance, and AfA remain."
+        )
+    elif years < 30:
+        st.caption(
+            f"Loan not yet fully repaid within this {years}-year horizon — extend the slider to see "
+            "when it would be."
+        )
 
-    st.table(
+    _table_df = pd.DataFrame(
         [
             {
                 "Year": r.year,
-                "Rent": format_currency(r.rental_income),
-                "AfA": format_currency(r.afa),
-                "Interest": format_currency(r.mortgage_interest),
-                "Hausgeld": format_currency(r.hausgeld),
-                "Taxable result": format_currency(r.taxable_result),
-                "Tax impact": format_currency(r.tax_impact),
+                "Rental income (€/yr)": r.rental_income,
+                "AfA depreciation (€/yr)": r.afa,
+                "Mortgage interest (€/yr)": r.mortgage_interest,
+                "Hausgeld — your net share (€/yr)": r.hausgeld,
+                "Insurance (€/yr)": r.insurance,
+                "Taxable result (€)": r.taxable_result,
+                "Effect on your total tax bill (€)": r.tax_impact,
             }
             for r in rows
         ]
+    ).set_index("Year")
+
+    def _profit_color(value: float) -> str:
+        """Taxable result: colored by benefit, not raw sign — negative means
+        no tax owed (green, good), positive means you start paying tax on
+        it (red)."""
+        if value < 0:
+            return "background-color: #dcece0; color: #2f5c3d"
+        if value > 0:
+            return "background-color: #f2dede; color: #6e3a3a"
+        return ""
+
+    _styled = (
+        _table_df.style
+        .format({col: format_currency for col in _table_df.columns})
+        .map(_profit_color, subset=["Taxable result (€)", "Effect on your total tax bill (€)"])
     )
+    st.table(_styled)
+    with st.expander("What does each column mean?", expanded=True):
+        st.markdown(
+            "- **Rental income** — this listing's rent estimate × 12 (see above for whether it grows).\n"
+            f"- **AfA** — formula: 80% of purchase price (the building; land doesn't count) × "
+            f"{'2.5' if listing.year_built and listing.year_built < 1925 else '2'}% "
+            f"({'before 1925' if listing.year_built and listing.year_built < 1925 else '1925 or newer'}) "
+            f"= {format_currency(rows[0].afa)}/year for this listing. A renovation doesn't change the "
+            "rate. **You never actually pay this** — no money leaves your account for it — it only "
+            "exists on paper, to lower your tax bill.\n"
+            "- **Mortgage interest** — the interest part of your loan payment. Shrinks every year "
+            "(you're paying off more principal, less interest), until refinancing if your fixed term "
+            "ends first.\n"
+            "- **Hausgeld — your share** — the monthly building fee covers things like water, heating, "
+            "the elevator, waste collection, and street cleaning — the tenant pays these back to you "
+            "separately, so they're not really your money. Only ~20% stays with you: the building's "
+            "own repair reserve and management fee.\n"
+            "- **Insurance** — Germany has two separate insurances: the **building** "
+            "(Wohngebäudeversicherung), which is yours as the owner and is what's shown here; and "
+            "**contents/belongings** (Hausratversicherung), which is the tenant's own policy for their "
+            "own things — never your cost, not included here at all. This app estimates the building "
+            "insurance at €4/m² a year (a rule-of-thumb, not this specific building's real premium).\n"
+            "- **Taxable result** — rent minus everything above. Green = a loss, no tax owed (good for "
+            "you). Red = a profit, you start paying tax on it.\n"
+            "- **Effect on your total tax bill** — Taxable result × your tax rate, in euros: how much "
+            "this changes what you owe overall that year (combined with your other income)."
+        )
 
     total_tax_impact = sum(r.tax_impact for r in rows)
     rate_used = marginal_tax_rate(annual_gross_income, splitting=splitting)

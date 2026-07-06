@@ -6,17 +6,24 @@ impact via the household's marginal rate — Step 3 only ever showed the
 deductible amount itself, not what it's actually worth in tax terms.
 
 Applies ONLY to a property that's rented out (Vermietung) — every deduction
-here (AfA, mortgage interest, Hausgeld, insurance, maintenance against
-rental income) is specific to Anlage V. None of it applies to a
-self-occupied (Eigennutzung) home: there's no rental income to deduct
-against, and AfA on an owner-occupied home isn't deductible under German
-tax law at all. See pages/5_Tax_Module.py for the explicit warning shown
-to the user.
+here (AfA, mortgage interest, Hausgeld, insurance against rental income) is
+specific to Anlage V. None of it applies to a self-occupied (Eigennutzung)
+home: there's no rental income to deduct against, and AfA on an
+owner-occupied home isn't deductible under German tax law at all. See
+pages/5_Tax_Module.py for the explicit warning shown to the user.
+
+`hausgeld_net_annual` is only the landlord's non-recoverable share of
+Hausgeld (Instandhaltungsrücklage + Verwaltungskosten — see
+HAUSGELD_LANDLORD_SHARE in config/settings.py and
+research/hausgeld_tenant_landlord_split.md), not the full fee: rent is
+Kaltmiete, so the tenant separately reimburses the rest via Nebenkosten,
+which nets out against the recoverable share and isn't modeled as its own
+income line here.
 
 Simplifications:
-  - Hausgeld, insurance, and maintenance are held flat across years (no
-    inflation on costs) — the rest of the app already assumes flat per-sqm
-    cost rates, kept consistent here.
+  - Hausgeld and insurance are held flat across years (no inflation on
+    costs) — the rest of the app already assumes flat per-sqm cost rates,
+    kept consistent here.
   - Rental income can now grow year over year (see rent_growth_rates
     below) instead of being held flat — still a simplification (uses one
     real, sourced growth path, not a distribution of possible paths).
@@ -62,9 +69,8 @@ def project_anlage_v(
     loan_amount: float,
     interest_rate: float,
     tilgung_rate: float,
-    hausgeld_annual: float,
+    hausgeld_net_annual: float,
     insurance_annual: float,
-    maintenance_annual: float,
     annual_gross_household_income: float,
     splitting: bool = False,
     years: int = 10,
@@ -88,11 +94,9 @@ def project_anlage_v(
     afa = depreciable_base * afa_rate
 
     tax_rate = marginal_tax_rate(annual_gross_household_income, splitting=splitting)
-    annual_payment = loan_amount * (tilgung_rate + interest_rate)
 
     refinances = fixed_rate_term_years is not None and refi_interest_rate is not None and fixed_rate_term_years < years
     balance_at_refi = _remaining_balance(loan_amount, tilgung_rate, interest_rate, fixed_rate_term_years * 12) if refinances else None
-    refi_annual_payment = balance_at_refi * (tilgung_rate + refi_interest_rate) if refinances else None
 
     rows = []
     cumulative_rent = annual_rental_income
@@ -104,17 +108,22 @@ def project_anlage_v(
         if refinances and year > fixed_rate_term_years:
             months_since_refi = (year - fixed_rate_term_years) * 12
             balance_start = _remaining_balance(balance_at_refi, tilgung_rate, refi_interest_rate, months_since_refi - 12)
-            balance_end = _remaining_balance(balance_at_refi, tilgung_rate, refi_interest_rate, months_since_refi)
-            principal_paid = balance_start - balance_end
-            mortgage_interest = max(refi_annual_payment - principal_paid, 0.0)
+            rate_this_year = refi_interest_rate
         else:
             balance_start = _remaining_balance(loan_amount, tilgung_rate, interest_rate, (year - 1) * 12)
-            balance_end = _remaining_balance(loan_amount, tilgung_rate, interest_rate, year * 12)
-            principal_paid = balance_start - balance_end
-            mortgage_interest = max(annual_payment - principal_paid, 0.0)
+            rate_this_year = interest_rate
+
+        # Interest = opening balance × the year's rate — same annual
+        # approximation as core.deal_analysis.calculate_afa_year1's sibling,
+        # mortgage_interest_year1 (loan_amount × interest_rate). Deriving it
+        # instead as "fixed scheduled payment − principal paid" breaks once
+        # the loan is paid off partway through a year (the small true final
+        # payment gets replaced by a full year's payment, wrongly inflating
+        # this year's "interest" back up) — this formula has no such edge case.
+        mortgage_interest = balance_start * rate_this_year
 
         taxable_result = (
-            cumulative_rent - afa - mortgage_interest - hausgeld_annual - insurance_annual - maintenance_annual
+            cumulative_rent - afa - mortgage_interest - hausgeld_net_annual - insurance_annual
         )
         rows.append(
             AnlageVYear(
@@ -122,9 +131,8 @@ def project_anlage_v(
                 rental_income=cumulative_rent,
                 afa=afa,
                 mortgage_interest=mortgage_interest,
-                hausgeld=hausgeld_annual,
+                hausgeld=hausgeld_net_annual,
                 insurance=insurance_annual,
-                maintenance=maintenance_annual,
                 taxable_result=taxable_result,
                 tax_impact=taxable_result * tax_rate,
             )

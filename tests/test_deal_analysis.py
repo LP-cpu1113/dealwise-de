@@ -49,23 +49,23 @@ def test_calculate_refinancing_risk_combinations():
 
 def test_calculate_monthly_cash_flow():
     cash_flow = calculate_monthly_cash_flow(
-        rent=1500, mortgage_payment=900, hausgeld=200, insurance=20, maintenance_reserve=60
+        rent=1500, mortgage_payment=900, hausgeld_net=40, insurance=20
     )
-    assert cash_flow == 1500 - 900 - 200 - 20 - 60
+    assert cash_flow == 1500 - 900 - 40 - 20
 
 
 def test_calculate_break_even_rent():
-    assert calculate_break_even_rent(mortgage_payment=900, hausgeld=200, insurance=20, maintenance_reserve=60) == 1180
+    assert calculate_break_even_rent(mortgage_payment=900, hausgeld_net=40, insurance=20) == 960
 
 
 def test_calculate_tax_estimate_year1_pre_1925_uses_higher_afa_rate():
     old = calculate_tax_estimate_year1(
         purchase_price=200000, year_built=1900, annual_rental_income=12000,
-        mortgage_interest_year1=5000, hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        mortgage_interest_year1=5000, hausgeld_net_annual=400, insurance_annual=200,
     )
     new = calculate_tax_estimate_year1(
         purchase_price=200000, year_built=2000, annual_rental_income=12000,
-        mortgage_interest_year1=5000, hausgeld_annual=2000, insurance_annual=200, maintenance_annual=800,
+        mortgage_interest_year1=5000, hausgeld_net_annual=400, insurance_annual=200,
     )
     # Higher AfA rate for pre-1925 buildings -> larger deduction -> lower (more negative) result
     assert old < new
@@ -108,7 +108,7 @@ def test_analyze_deal_end_to_end_with_known_listing():
     result = analyze_deal(listing, object_check, buying_power, monthly_rent=930.0)
 
     assert result.bankability_ltv_tier == 100
-    assert result.monthly_cash_flow == pytest.approx(-707.83, abs=0.5)
+    assert result.monthly_cash_flow == pytest.approx(-351.03, abs=0.5)
     assert result.refinancing_risk == "high"
     assert 0 <= result.investment_score.total_score <= 100
 

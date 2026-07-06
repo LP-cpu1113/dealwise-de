@@ -25,8 +25,8 @@ def _entry(label: str, score: float = 50.0) -> PortfolioEntry:
             bankability_ltv_tier=80, monthly_cash_flow=100.0, tax_estimate_year1=-1000.0,
             equity_after_10_years=50000.0, break_even_rent=1000.0, refinancing_risk="low",
             loan_amount=200000.0, interest_rate=0.04, monthly_rent=1200.0,
-            monthly_mortgage_payment=900.0, hausgeld_monthly=200.0, insurance_monthly=20.0,
-            maintenance_monthly=60.0, afa_year1=3000.0, mortgage_interest_year1=8000.0,
+            monthly_mortgage_payment=900.0, hausgeld_monthly=200.0, hausgeld_net_monthly=40.0,
+            insurance_monthly=20.0, afa_year1=3000.0, mortgage_interest_year1=8000.0,
         ),
     )
 

@@ -16,11 +16,11 @@ from config.settings import (
     ASSUMED_GROSS_YIELD,
     ASSUMED_HAUSGELD_MONTHLY_PER_SQM,
     ASSUMED_INSURANCE_ANNUAL_PER_SQM,
-    ASSUMED_MAINTENANCE_MONTHLY_PER_SQM,
     CASH_FLOW_SCORE_EUR_PER_POINT,
     DEAL_QUALITY_SCORE_PER_RATIO_POINT,
     FINANCING_SCORE_LTV_BASE,
     FINANCING_SCORE_PER_LTV_POINT,
+    HAUSGELD_LANDLORD_SHARE,
     LAND_VALUE_RATIO,
     REFINANCING_RISK_SCORE,
     SCORE_WEIGHTS,
@@ -68,12 +68,17 @@ def analyze_deal(
 
     if monthly_rent is None:
         monthly_rent = estimate_market_rent(listing) or 0.0
+    # hausgeld_monthly is the full fee paid to the Hausverwaltung. Rent here is
+    # Kaltmiete (see AVG_RENT_PER_SQM_BY_BUNDESLAND), so the tenant separately
+    # reimburses its Betriebskosten share via Nebenkosten — only the
+    # non-recoverable share (Instandhaltungsrücklage + Verwaltungskosten) is a
+    # real net cost to the landlord. See research/hausgeld_tenant_landlord_split.md.
     hausgeld_monthly = listing.hausgeld if listing.hausgeld is not None else living_area * ASSUMED_HAUSGELD_MONTHLY_PER_SQM
+    hausgeld_net_monthly = hausgeld_monthly * HAUSGELD_LANDLORD_SHARE
     insurance_monthly = living_area * ASSUMED_INSURANCE_ANNUAL_PER_SQM / 12
-    maintenance_monthly = living_area * ASSUMED_MAINTENANCE_MONTHLY_PER_SQM
 
     monthly_cash_flow = calculate_monthly_cash_flow(
-        monthly_rent, monthly_mortgage_payment, hausgeld_monthly, insurance_monthly, maintenance_monthly
+        monthly_rent, monthly_mortgage_payment, hausgeld_net_monthly, insurance_monthly
     )
     afa_year1 = calculate_afa_year1(purchase_price, listing.year_built)
     tax_estimate_year1 = calculate_tax_estimate_year1(
@@ -81,15 +86,14 @@ def analyze_deal(
         listing.year_built,
         monthly_rent * 12,
         mortgage_interest_year1,
-        hausgeld_monthly * 12,
+        hausgeld_net_monthly * 12,
         insurance_monthly * 12,
-        maintenance_monthly * 12,
     )
     equity_after_10_years = calculate_equity_after_n_years(
         purchase_price, loan_amount, buying_power.tilgung_rate, interest_rate, years=10
     )
     break_even_rent = calculate_break_even_rent(
-        monthly_mortgage_payment, hausgeld_monthly, insurance_monthly, maintenance_monthly
+        monthly_mortgage_payment, hausgeld_net_monthly, insurance_monthly
     )
     refinancing_risk = calculate_refinancing_risk(buying_power.fixed_rate_term_years, ltv_tier)
 
@@ -120,8 +124,8 @@ def analyze_deal(
         monthly_rent=monthly_rent,
         monthly_mortgage_payment=monthly_mortgage_payment,
         hausgeld_monthly=hausgeld_monthly,
+        hausgeld_net_monthly=hausgeld_net_monthly,
         insurance_monthly=insurance_monthly,
-        maintenance_monthly=maintenance_monthly,
         afa_year1=afa_year1,
         mortgage_interest_year1=mortgage_interest_year1,
     )
@@ -203,9 +207,13 @@ def calculate_bankability(purchase_price: float, available_equity: float) -> int
 # ── Cash flow, tax, equity, risk ───────────────────────────────────────────────
 
 def calculate_monthly_cash_flow(
-    rent: float, mortgage_payment: float, hausgeld: float, insurance: float, maintenance_reserve: float
+    rent: float, mortgage_payment: float, hausgeld_net: float, insurance: float
 ) -> float:
-    return rent - mortgage_payment - hausgeld - insurance - maintenance_reserve
+    """`hausgeld_net`: only the landlord's non-recoverable share of Hausgeld
+    (see HAUSGELD_LANDLORD_SHARE) — the tenant-recoverable share is assumed
+    already reimbursed via a separately-collected Nebenkosten payment, not
+    modeled as its own income line here."""
+    return rent - mortgage_payment - hausgeld_net - insurance
 
 
 def calculate_afa_year1(purchase_price: float, year_built: int | None) -> float:
@@ -222,19 +230,19 @@ def calculate_tax_estimate_year1(
     year_built: int | None,
     annual_rental_income: float,
     mortgage_interest_year1: float,
-    hausgeld_annual: float,
+    hausgeld_net_annual: float,
     insurance_annual: float,
-    maintenance_annual: float,
 ) -> float:
-    """AfA (building depreciation) + mortgage interest + Hausgeld + insurance
-    + maintenance are deducted from annual rental income. Negative result =
-    a tax loss (tax shield); positive = taxable profit.
+    """AfA (building depreciation) + mortgage interest + Hausgeld's net,
+    non-recoverable share + insurance are deducted from annual rental income.
+    Negative result = a tax loss (tax shield); positive = taxable profit.
 
-    A simplified estimate — a full Anlage V split (recoverable vs.
-    non-recoverable Hausgeld, Instandhaltungsrücklage timing) is Phase 2
-    scope (phase2/tax_module)."""
+    `hausgeld_net_annual` excludes the tenant-recoverable share (see
+    HAUSGELD_LANDLORD_SHARE) — the recoverable share nets out against the
+    Nebenkosten income it's paid from, so neither is modeled explicitly here.
+    A simplified estimate — full Phase 2 detail lives in phase2/tax_module."""
     afa_year1 = calculate_afa_year1(purchase_price, year_built)
-    total_deductions = afa_year1 + mortgage_interest_year1 + hausgeld_annual + insurance_annual + maintenance_annual
+    total_deductions = afa_year1 + mortgage_interest_year1 + hausgeld_net_annual + insurance_annual
     return annual_rental_income - total_deductions
 
 
@@ -263,9 +271,9 @@ def calculate_equity_after_n_years(
 
 
 def calculate_break_even_rent(
-    mortgage_payment: float, hausgeld: float, insurance: float, maintenance_reserve: float
+    mortgage_payment: float, hausgeld_net: float, insurance: float
 ) -> float:
-    return mortgage_payment + hausgeld + insurance + maintenance_reserve
+    return mortgage_payment + hausgeld_net + insurance
 
 
 def calculate_refinancing_risk(fixed_rate_term_years: int, ltv_tier: int) -> str:

@@ -91,9 +91,16 @@ AVG_RENT_PER_SQM_BY_BUNDESLAND: dict[str, float] = {
 ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also unknown
 
 # ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────
-ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung, €/m²/year
-ASSUMED_MAINTENANCE_MONTHLY_PER_SQM = 1.0   # Instandhaltungsrücklage rule of thumb, €/m²/month
+ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung (building only, not tenant Hausrat), €/m²/year — research/building_insurance_cost.md
 ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld
+
+# Rent in this app is Kaltmiete (see AVG_RENT_PER_SQM_BY_BUNDESLAND below) — the
+# tenant pays Hausgeld's Betriebskosten share back separately via Nebenkosten,
+# so only this non-recoverable share (Instandhaltungsrücklage + Verwaltungskosten)
+# is the landlord's real net cost. No separate "maintenance" line: Instandhaltungsrücklage
+# is already part of Hausgeld, not an addition to it. See research/hausgeld_tenant_landlord_split.md
+# — soft rule-of-thumb (~17-23%), not a fixed legal ratio.
+HAUSGELD_LANDLORD_SHARE = 0.20
 
 # ── Investment score weights ──────────────────────────────────────────────────
 SCORE_WEIGHTS: dict[str, float] = {
@@ -117,6 +124,12 @@ REFINANCING_RISK_SCORE: dict[str, float] = {"low": 0.2, "medium": 0.5, "high": 0
 AFA_RATE_POST_1924 = 0.02    # 2% per year for buildings built after 1924
 AFA_RATE_PRE_1925 = 0.025   # 2.5% per year for pre-1925 buildings
 LAND_VALUE_RATIO = 0.20      # assume 20% of purchase price is land (not depreciable)
+
+# Rent growth assumption for Tax Module — Staffelmiete contracts typically
+# run 3-5%/year, but real Berlin Mietspiegel history (2003-2026) averages
+# only 2.63%/year (see research/rent_history_research.md); 3% sits close to
+# both. See research/rent_increase_mechanics.md for the Staffelmiete range.
+STAFFELMIETE_TYPICAL_ANNUAL_GROWTH = 0.03
 
 # ── Listing sources ───────────────────────────────────────────────────────────
 # Immowelt (DataDome) and ImmoScout24 (AWS WAF) both block automated access to

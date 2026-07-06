@@ -96,17 +96,20 @@ st.caption(
 st.caption(
     f"**Monthly cash flow — {format_currency(result.monthly_cash_flow)}:** rent "
     f"{format_currency(result.monthly_rent)} minus mortgage payment {format_currency(result.monthly_mortgage_payment)} "
-    f"(loan × (Tilgung {buying_power.tilgung_rate:.1%} + interest {result.interest_rate:.2%}) ÷ 12), Hausgeld "
-    f"{format_currency(result.hausgeld_monthly)}, insurance {format_currency(result.insurance_monthly)}, and "
-    f"maintenance reserve {format_currency(result.maintenance_monthly)}. Negative means you'd top this up "
-    f"from savings every month; positive means the property covers itself and more."
+    f"(loan × (Tilgung {buying_power.tilgung_rate:.1%} + interest {result.interest_rate:.2%}) ÷ 12), your net "
+    f"share of Hausgeld {format_currency(result.hausgeld_net_monthly)} (the WEG fee is "
+    f"{format_currency(result.hausgeld_monthly)}, but the tenant reimburses most of it via Nebenkosten — "
+    f"see Tax Module), and insurance {format_currency(result.insurance_monthly)}. Negative means you'd top "
+    f"this up from savings every month; positive means the property covers itself and more."
 )
 st.caption(
     f"**Tax estimate (year 1) — {format_currency(result.tax_estimate_year1)}:** annual rental income "
     f"{format_currency(result.monthly_rent * 12)} minus deductible costs for the year — building "
-    f"depreciation/AfA {format_currency(result.afa_year1)}, mortgage interest {format_currency(result.mortgage_interest_year1)}, "
-    f"plus Hausgeld, insurance and maintenance. Negative = a tax loss you can offset against other income "
-    f"(a tax shield); positive = taxable rental profit."
+    f"depreciation (AfA — a tax-only paper deduction for a building's wear over time; no cash actually "
+    f"leaves your account for it) {format_currency(result.afa_year1)}, mortgage interest "
+    f"{format_currency(result.mortgage_interest_year1)}, plus your net Hausgeld share and insurance. "
+    f"Negative = a tax loss you can offset against other income (a tax shield); positive = taxable "
+    f"rental profit."
 )
 st.caption(
     f"**Equity after 10 years — {format_currency(result.equity_after_10_years)}:** purchase price "
@@ -116,7 +119,7 @@ st.caption(
 )
 st.caption(
     f"**Break-even rent — {format_currency(result.break_even_rent)}:** the minimum monthly rent that "
-    f"covers mortgage payment + Hausgeld + insurance + maintenance with nothing left over. Compare it to "
+    f"covers mortgage payment + your net Hausgeld share + insurance with nothing left over. Compare it to "
     f"the {format_currency(result.monthly_rent)}/month rent used in this analysis — the gap between the "
     f"two is your monthly cash flow above."
 )

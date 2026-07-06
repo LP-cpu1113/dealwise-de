@@ -26,7 +26,7 @@ from utils.session_state import set_buying_power
 
 _PAGE_KEY = "buying_power_form"
 _STATIC_FORM_KEYS = [
-    "net_monthly_salary", "gross_monthly_salary", "partner_net_salary", "partner_gross_salary",
+    "net_monthly_salary", "partner_net_salary",
     "housing_situation", "current_rent", "existing_loan_payments", "current_home_value",
     "current_home_remaining_loan", "current_home_loan_payment", "available_savings",
     "fixed_rate_term_years", "tilgung_rate_pct",
@@ -53,18 +53,8 @@ with col1:
     net_monthly_salary = st.number_input(
         "Your net monthly salary — after taxes (€)", min_value=0.0, step=100.0, key="net_monthly_salary"
     )
-    gross_monthly_salary = st.number_input(
-        "Your gross monthly salary — before taxes (€, optional)",
-        min_value=0.0,
-        step=100.0,
-        help="Only used to show your effective tax/deduction rate below — doesn't affect the buying power numbers.",
-        key="gross_monthly_salary",
-    )
     partner_net_salary = st.number_input(
         "Partner net monthly salary — after taxes (€, optional)", min_value=0.0, step=100.0, key="partner_net_salary"
-    )
-    partner_gross_salary = st.number_input(
-        "Partner gross monthly salary — before taxes (€, optional)", min_value=0.0, step=100.0, key="partner_gross_salary"
     )
 
     st.markdown("**Monthly expenses**")
@@ -236,18 +226,6 @@ if submitted:
         )
     else:
         st.caption("Mortgage rate: static reference table (no live Bank Comparison data available right now).")
-
-    total_gross = gross_monthly_salary + partner_gross_salary
-    total_net = net_monthly_salary + partner_net_salary
-    if total_gross > 0:
-        if total_gross >= total_net:
-            effective_tax_rate = 1 - total_net / total_gross
-            st.caption(
-                f"Effective tax/deduction rate: **{effective_tax_rate:.1%}** "
-                f"({format_currency(total_net)} net / {format_currency(total_gross)} gross, combined monthly)"
-            )
-        else:
-            st.caption("Gross salary entered is lower than net — check your numbers to see the effective tax rate.")
 
     try:
         render_explanation_block(explain_buying_power(result))

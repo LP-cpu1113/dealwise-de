@@ -128,8 +128,8 @@ class DealAnalysisResult(BaseModel):
     # of presenting it as a black box (see monthly_cash_flow, tax_estimate_year1,
     # break_even_rent — all derived from these same building blocks).
     monthly_mortgage_payment: float
-    hausgeld_monthly: float
+    hausgeld_monthly: float             # full fee paid to the Hausverwaltung
+    hausgeld_net_monthly: float         # landlord's real cost after tenant Nebenkosten reimbursement — see HAUSGELD_LANDLORD_SHARE
     insurance_monthly: float
-    maintenance_monthly: float
     afa_year1: float
     mortgage_interest_year1: float
