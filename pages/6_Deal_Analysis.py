@@ -23,7 +23,7 @@ from ui.components import (
     render_score_gauge,
 )
 from utils.formatting import format_currency
-from utils.session_state import add_to_portfolio, get_buying_power, get_object_check
+from utils.session_state import add_to_portfolio, get_buying_power, get_object_check, set_deal_analysis
 
 st.set_page_config(page_title="Deal Analysis — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 3 — Deal Analysis")
@@ -44,6 +44,7 @@ with st.spinner("Looking up comparable rentals nearby..."):
     monthly_rent, rent_source = estimate_rent(object_check.listing)
 
 result = analyze_deal(object_check.listing, object_check, buying_power, monthly_rent=monthly_rent)
+set_deal_analysis(result)
 
 st.divider()
 st.caption(f"Rent used in this analysis: {format_currency(monthly_rent or 0)}/month, based on {rent_source}.")
