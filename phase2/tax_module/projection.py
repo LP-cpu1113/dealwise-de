@@ -5,14 +5,28 @@ several years and converts the deductible result into an actual euro tax
 impact via the household's marginal rate — Step 3 only ever showed the
 deductible amount itself, not what it's actually worth in tax terms.
 
-Simplifications, kept consistent with the rest of the app's already-flat
-per-sqm cost assumptions:
-  - Rental income, Hausgeld, insurance, and maintenance are held flat across
-    years (no rent growth, no inflation on costs).
-  - The marginal tax rate is computed once (year 1) and held constant. For a
-    rental loss/profit much smaller than total household income this rarely
-    crosses a tax bracket boundary — if it does, later years are slightly
-    off. Not corrected here.
+Applies ONLY to a property that's rented out (Vermietung) — every deduction
+here (AfA, mortgage interest, Hausgeld, insurance, maintenance against
+rental income) is specific to Anlage V. None of it applies to a
+self-occupied (Eigennutzung) home: there's no rental income to deduct
+against, and AfA on an owner-occupied home isn't deductible under German
+tax law at all. See pages/5_Tax_Module.py for the explicit warning shown
+to the user.
+
+Simplifications:
+  - Hausgeld, insurance, and maintenance are held flat across years (no
+    inflation on costs) — the rest of the app already assumes flat per-sqm
+    cost rates, kept consistent here.
+  - Rental income can now grow year over year (see rent_growth_rates
+    below) instead of being held flat — still a simplification (uses one
+    real, sourced growth path, not a distribution of possible paths).
+  - The mortgage interest rate can change once, at Anschlussfinanzierung
+    (see refi_interest_rate below) — still just one rate, not a
+    distribution.
+  - The marginal tax rate is computed once (year 1) and held constant. For
+    a rental loss/profit much smaller than total household income this
+    rarely crosses a tax bracket boundary — if it does, later years are
+    slightly off. Not corrected here.
   - Gross annual household income stands in for zvE (taxable income) — see
     income_tax.py's own docstring for what that skips (Werbungskostenpauschale,
     Sonderausgaben, etc.).
@@ -54,7 +68,21 @@ def project_anlage_v(
     annual_gross_household_income: float,
     splitting: bool = False,
     years: int = 10,
+    rent_growth_rates: list[float] | None = None,
+    fixed_rate_term_years: int | None = None,
+    refi_interest_rate: float | None = None,
 ) -> list[AnlageVYear]:
+    """rent_growth_rates: one year-over-year growth factor per year (e.g.
+    1.025 = +2.5% that year) applied cumulatively to annual_rental_income,
+    starting from year 2 (year 1 uses the base amount as-is). None/shorter
+    than `years` = no growth for the missing years (flat, the old
+    behaviour).
+
+    fixed_rate_term_years + refi_interest_rate: if both given and
+    fixed_rate_term_years < years, the loan is refinanced at that point —
+    a brand new annuity starts on the remaining balance, at
+    refi_interest_rate, same tilgung_rate. Otherwise interest_rate applies
+    for the whole horizon (the old behaviour)."""
     afa_rate = AFA_RATE_PRE_1925 if year_built and year_built < 1925 else AFA_RATE_POST_1924
     depreciable_base = purchase_price * (1 - LAND_VALUE_RATIO)
     afa = depreciable_base * afa_rate
@@ -62,20 +90,36 @@ def project_anlage_v(
     tax_rate = marginal_tax_rate(annual_gross_household_income, splitting=splitting)
     annual_payment = loan_amount * (tilgung_rate + interest_rate)
 
+    refinances = fixed_rate_term_years is not None and refi_interest_rate is not None and fixed_rate_term_years < years
+    balance_at_refi = _remaining_balance(loan_amount, tilgung_rate, interest_rate, fixed_rate_term_years * 12) if refinances else None
+    refi_annual_payment = balance_at_refi * (tilgung_rate + refi_interest_rate) if refinances else None
+
     rows = []
+    cumulative_rent = annual_rental_income
     for year in range(1, years + 1):
-        balance_start = _remaining_balance(loan_amount, tilgung_rate, interest_rate, (year - 1) * 12)
-        balance_end = _remaining_balance(loan_amount, tilgung_rate, interest_rate, year * 12)
-        principal_paid = balance_start - balance_end
-        mortgage_interest = max(annual_payment - principal_paid, 0.0)
+        if year > 1:
+            growth = rent_growth_rates[year - 2] if rent_growth_rates and year - 2 < len(rent_growth_rates) else 1.0
+            cumulative_rent *= growth
+
+        if refinances and year > fixed_rate_term_years:
+            months_since_refi = (year - fixed_rate_term_years) * 12
+            balance_start = _remaining_balance(balance_at_refi, tilgung_rate, refi_interest_rate, months_since_refi - 12)
+            balance_end = _remaining_balance(balance_at_refi, tilgung_rate, refi_interest_rate, months_since_refi)
+            principal_paid = balance_start - balance_end
+            mortgage_interest = max(refi_annual_payment - principal_paid, 0.0)
+        else:
+            balance_start = _remaining_balance(loan_amount, tilgung_rate, interest_rate, (year - 1) * 12)
+            balance_end = _remaining_balance(loan_amount, tilgung_rate, interest_rate, year * 12)
+            principal_paid = balance_start - balance_end
+            mortgage_interest = max(annual_payment - principal_paid, 0.0)
 
         taxable_result = (
-            annual_rental_income - afa - mortgage_interest - hausgeld_annual - insurance_annual - maintenance_annual
+            cumulative_rent - afa - mortgage_interest - hausgeld_annual - insurance_annual - maintenance_annual
         )
         rows.append(
             AnlageVYear(
                 year=year,
-                rental_income=annual_rental_income,
+                rental_income=cumulative_rent,
                 afa=afa,
                 mortgage_interest=mortgage_interest,
                 hausgeld=hausgeld_annual,
