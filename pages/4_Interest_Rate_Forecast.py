@@ -85,15 +85,9 @@ periods_ahead = years_ahead * 12
 
 today_year_month = date.today()
 
-pre_mfi_points = sorted(get_pre_mfi_history(), key=lambda p: p.month)
-_pre_mfi_mean = float(np.mean([p.rate * 100 for p in pre_mfi_points]))
+_pre_mfi_mean = float(np.mean([p.rate * 100 for p in get_pre_mfi_history()]))
 
 fig = go.Figure()
-fig.add_trace(go.Scatter(
-    x=[p.month for p in pre_mfi_points], y=[p.rate * 100 for p in pre_mfi_points],
-    mode="lines", name="1967-2002 (blended, pre-MFI, no term breakdown)",
-    line=dict(color="#8a8985", width=1.5, dash="dot"),
-))
 # Real size of the actual 2022 shock (same "Over 10 years" band used in the
 # stress-test section below, same definition: 2021 low to 2023 high) — not
 # a guess, and not a separate number from the stress test's own data.
@@ -170,9 +164,12 @@ fig.update_layout(
     legend=dict(orientation="h", yanchor="bottom", y=1.02),
 )
 st.plotly_chart(fig, use_container_width=True)
+st.page_link(
+    "pages/7_Mortgage_Rate_History.py",
+    label="→ See the full 1967-present history (raw, unscaled official rates)",
+)
 st.caption(
-    "Grey dotted line: Germany's actual recorded mortgage rate back to 1967 (Bundesbank), shown as-is "
-    "for context — one blended rate, no term breakdown, not rescaled. Colored solid = real per-term "
+    "Colored solid = real per-term "
     "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = 3 named "
     "scenarios, not a statistical band (per the Bank of England's own move away from fan charts): "
     "**Central** = mean-reversion forecast (AR(1)/Ornstein-Uhlenbeck). **Upside/Downside** = Central "
