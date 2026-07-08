@@ -22,7 +22,7 @@ from scraping.rent_comps import era_from_year, extract_plz
 from ui.components import render_explanation_block, render_metric_row, render_verdict_badge
 from utils.formatting import format_currency
 from utils.persistence import load_form_state, save_form_state
-from utils.session_state import get_buying_power, set_object_check
+from utils.session_state import get_buying_power, get_object_check, set_object_check
 
 BUNDESLAND_OPTIONS = ["Unknown (use national average)"] + sorted(
     k for k in GRUNDERWERBSTEUER_RATES if k != "default"
@@ -116,6 +116,16 @@ with st.expander("Enter listing details manually", expanded=listing is None and 
                 was_manually_entered=True,
             )
 
+# Nothing scraped/submitted this run (e.g. navigated away and back) — fall
+# back to the last stored result instead of leaving the page blank until the
+# user clicks the button again. A fresh scrape/manual submit above always
+# overrides this.
+is_fresh_submission = scrape_clicked or manual_submitted
+if listing is None:
+    _previous = get_object_check()
+    if _previous is not None:
+        listing = _previous.listing
+
 # ── Result ──────────────────────────────────────────────────────────────────
 
 if listing is not None:
@@ -195,10 +205,14 @@ if listing is not None:
             "You need this in cash/equity on top of whatever the bank finances."
         )
 
-        try:
-            render_explanation_block(explain_object_check(result))
-        except Exception:
-            st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
+        if is_fresh_submission:
+            # Only on a fresh scrape/manual submit, not every revisit —
+            # avoids a repeat LLM call (cost + latency) purely from
+            # navigating back to this page.
+            try:
+                render_explanation_block(explain_object_check(result))
+            except Exception:
+                st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
 
         st.page_link("pages/6_Deal_Analysis.py", label="Next → Deal Analysis")
 

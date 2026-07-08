@@ -22,7 +22,7 @@ from llm.explainer import explain_buying_power
 from ui.components import render_explanation_block, render_metric_row
 from utils.formatting import format_currency
 from utils.persistence import load_form_state, save_form_state
-from utils.session_state import set_buying_power
+from utils.session_state import get_buying_power, set_buying_power
 
 _PAGE_KEY = "buying_power_form"
 _STATIC_FORM_KEYS = [
@@ -206,16 +206,21 @@ if submitted:
     result = calculate_buying_power(inputs)
     set_buying_power(result)
 
+# Read back from session_state (not a local `result` variable) so the result
+# section survives navigating away and back — the button's True value only
+# lasts the one rerun it was clicked on, but the stored result doesn't.
+stored_result = get_buying_power()
+if stored_result is not None:
     st.divider()
-    render_metric_row({"Bank likely limit (loan)": format_currency(result.bank_likely_limit)})
+    render_metric_row({"Bank likely limit (loan)": format_currency(stored_result.bank_likely_limit)})
     st.caption(
         f"Recommended search range: "
-        f"{format_currency(result.recommended_search_min)} – {format_currency(result.recommended_search_max)}"
+        f"{format_currency(stored_result.recommended_search_min)} – {format_currency(stored_result.recommended_search_max)}"
     )
-    st.caption(f"Estimated monthly payment for that loan: {format_currency(result.monthly_payment_for_max_loan)}")
+    st.caption(f"Estimated monthly payment for that loan: {format_currency(stored_result.monthly_payment_for_max_loan)}")
     st.caption(
-        f"Remaining balance after {result.fixed_rate_term_years}y (what's left to refinance via "
-        f"Anschlussfinanzierung): {format_currency(result.remaining_balance_at_refinancing)}"
+        f"Remaining balance after {stored_result.fixed_rate_term_years}y (what's left to refinance via "
+        f"Anschlussfinanzierung): {format_currency(stored_result.remaining_balance_at_refinancing)}"
     )
 
     live_offset = get_live_market_offset()
@@ -227,9 +232,12 @@ if submitted:
     else:
         st.caption("Mortgage rate: static reference table (no live Bank Comparison data available right now).")
 
-    try:
-        render_explanation_block(explain_buying_power(result))
-    except Exception:
-        st.caption("AI explanation unavailable right now — your numbers above are still accurate.")
+    if submitted:
+        # Only on a fresh calculation, not every revisit — avoids a repeat
+        # LLM call (cost + latency) purely from navigating back to this page.
+        try:
+            render_explanation_block(explain_buying_power(stored_result))
+        except Exception:
+            st.caption("AI explanation unavailable right now — your numbers above are still accurate.")
 
     st.page_link("pages/2_Object_Check.py", label="Next → Object Check")

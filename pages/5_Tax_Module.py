@@ -63,7 +63,21 @@ with st.form("tax_module_form"):
     years = st.slider("Projection horizon (years)", min_value=1, max_value=30, value=buying_power.fixed_rate_term_years)
     submitted = st.form_submit_button("Project Anlage V", type="primary")
 
+_STATE_KEY = "_tax_module_last_inputs"
 if submitted:
+    st.session_state[_STATE_KEY] = {
+        "annual_gross_income": annual_gross_income, "splitting": splitting, "years": years,
+    }
+
+# Read back the last-submitted inputs (not raw widget values above) so the
+# projection survives navigating away and back — form_submit_button's True
+# value only lasts the one rerun it was clicked on, but session_state doesn't.
+_stored_inputs = st.session_state.get(_STATE_KEY)
+if _stored_inputs is not None:
+    annual_gross_income = _stored_inputs["annual_gross_income"]
+    splitting = _stored_inputs["splitting"]
+    years = _stored_inputs["years"]
+
     # Reuse Deal Analysis's own already-computed figures instead of
     # re-deriving them here — keeps this page's numbers consistent with
     # what Deal Analysis shows for the same listing (see hausgeld_net_monthly's
