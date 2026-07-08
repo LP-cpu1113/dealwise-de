@@ -85,6 +85,15 @@ if suggestions is not None:
                 cols[1].metric("Area", f"{c.area_sqm:.0f} m²")
                 cols[2].metric("Predicted rent", f"{format_currency(s.predicted_rent_monthly)}/mo")
                 cols[3].metric("Gross yield", f"{s.gross_yield:.1%}")
+                if c.area_sqm <= 45:
+                    st.caption(
+                        "This prediction assumes a standard *unfurnished* lease — the rent model "
+                        "excludes furnished listings entirely. For a small unit like this, furnishing "
+                        "it and targeting students/expats/short-stay tenants is a real alternative "
+                        "strategy: live comps found this session (Berlin, similar size, Baujahr 2016) "
+                        "asked 22–30 €/m² furnished, vs. ~17 €/m² unfurnished — a small, opportunistic "
+                        "sample (3 listings, one operator), not a validated estimate."
+                    )
 
                 if deal_analysis is not None:
                     cols2 = st.columns(4)
