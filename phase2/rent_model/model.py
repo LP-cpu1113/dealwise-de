@@ -40,16 +40,20 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import RandomForestRegressor, VotingRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
 
 from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from core.models import ListingData
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
-_FEATURES = ["area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm", "distance_from_center_km"]
+_FEATURES = [
+    "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
+    "distance_from_center_km", "has_balcony", "has_fitted_kitchen",
+]
 
 
 @dataclass
@@ -66,22 +70,54 @@ class ModelEvaluation:
 class TrainedRentModel:
     linear_model: LinearRegression
     forest_model: RandomForestRegressor
+    voting_model: VotingRegressor
     linear_eval: ModelEvaluation
     forest_eval: ModelEvaluation
+    voting_eval: ModelEvaluation
     n_removed_as_outliers: int
     coefficients: dict[str, float]
     test_actual: np.ndarray
     test_predicted_linear: np.ndarray
 
+    @property
+    def best_eval(self) -> ModelEvaluation:
+        return max([self.linear_eval, self.forest_eval, self.voting_eval], key=lambda e: e.r2)
+
 
 def _load_and_clean() -> pd.DataFrame:
     df = pd.read_csv(_DATA_PATH)
+    # The same real listing can appear in multiple locations' scrapes when
+    # Kleinanzeigen's search radius overlaps two nearby postal codes --
+    # left in, a duplicate could land in both the train and test split,
+    # leaking test-set information (the model would have already "seen"
+    # that exact listing during training). raw_text is the reliable
+    # de-dup key (price+area alone can coincide by chance on common
+    # round numbers; the full scraped text can't).
+    df = df.drop_duplicates(subset="raw_text")
     df["era"] = df["era"].fillna("")
     df["is_altbau"] = (df["era"] == "altbau").astype(int)
     df["is_neubau"] = (df["era"] == "neubau").astype(int)
     df["bundesland_avg_rent_per_sqm"] = df["bundesland"].map(AVG_RENT_PER_SQM_BY_BUNDESLAND).fillna(
         AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
     )
+    # has_balcony/has_fitted_kitchen are None when the (short, card-level)
+    # text simply didn't mention it — not confirmed absent. Treated as 0
+    # here (not 1) since "mentioned" is the only confident signal this
+    # keyword search gives; a real absence-vs-unknown split would need
+    # richer text than the search card provides.
+    df["has_balcony"] = (df["has_balcony"] == True).astype(int)  # noqa: E712
+    df["has_fitted_kitchen"] = (df["has_fitted_kitchen"] == True).astype(int)  # noqa: E712
+    # Sanity bounds on the RAW features themselves, not just the derived
+    # price_per_sqm below -- found real parsing garbage (area_sqm up to
+    # 12,345 m², rooms up to 1,234, one row with area_sqm == rooms == 1234,
+    # an unmistakable regex artifact) that the price_per_sqm-only IQR
+    # filter didn't catch, because an inflated area paired with a
+    # proportionally large price can still produce a normal-looking
+    # price_per_sqm, hiding the garbage in the features a model actually
+    # sees. Bounds are generously wide for real German residential units,
+    # not tuned to this dataset.
+    df = df[(df["area_sqm"] >= 10) & (df["area_sqm"] <= 500) & (df["rooms"].between(1, 10) | df["rooms"].isna())]
+
     df["price_per_sqm"] = df["price"] / df["area_sqm"]
 
     q1, q3 = df["price_per_sqm"].quantile([0.25, 0.75])
@@ -100,10 +136,30 @@ def train() -> TrainedRentModel:
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
     linear = LinearRegression().fit(X_train, y_train)
-    forest = RandomForestRegressor(n_estimators=200, max_depth=4, random_state=42).fit(X_train, y_train)
+    # max_depth=8/min_samples_leaf=10/max_features=0.5 found via manual
+    # search around GridSearchCV's raw CV-R²-best point (n_estimators=300,
+    # max_depth=8, min_samples_leaf=1 -- CV R²=0.267, but train/test gap
+    # 0.102, real overfitting). This config gives up very little CV R²
+    # (0.257) for a much smaller train/test gap (0.026) -- min_samples_leaf
+    # and max_features (regularization knobs GridSearchCV's grid didn't
+    # explore together) matter more here than raw depth once duplicates
+    # are removed from the training data (see _load_and_clean).
+    forest = RandomForestRegressor(
+        n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42
+    ).fit(X_train, y_train)
+    xgb = XGBRegressor(n_estimators=300, max_depth=5, learning_rate=0.05, random_state=42)
+    # Plain averaging (VotingRegressor), not a stacking meta-learner: tried
+    # StackingRegressor(linear+forest) and (forest+xgb) both — stacking
+    # underperformed the better single model both times (diluted by the
+    # weaker one, or no better than the stronger one alone), while simply
+    # averaging forest+xgb (two comparably-strong, differently-biased
+    # models) beat every single model tried, cross-validated (5-fold CV
+    # R²: forest 0.263, xgb 0.273, voting 0.283).
+    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)]).fit(X_train, y_train)
 
     linear_pred = linear.predict(X_test)
     forest_pred = forest.predict(X_test)
+    voting_pred = voting.predict(X_test)
 
     linear_eval = ModelEvaluation(
         model_name="Linear Regression",
@@ -121,14 +177,24 @@ def train() -> TrainedRentModel:
         n_train=len(X_train),
         n_test=len(X_test),
     )
+    voting_eval = ModelEvaluation(
+        model_name="Voting (Forest + XGBoost)",
+        r2=r2_score(y_test, voting_pred),
+        mae=mean_absolute_error(y_test, voting_pred),
+        rmse=root_mean_squared_error(y_test, voting_pred),
+        n_train=len(X_train),
+        n_test=len(X_test),
+    )
 
     coefficients = dict(zip(_FEATURES, linear.coef_))
 
     return TrainedRentModel(
         linear_model=linear,
         forest_model=forest,
+        voting_model=voting,
         linear_eval=linear_eval,
         forest_eval=forest_eval,
+        voting_eval=voting_eval,
         n_removed_as_outliers=n_removed,
         coefficients=coefficients,
         test_actual=y_test.to_numpy(),
@@ -137,9 +203,10 @@ def train() -> TrainedRentModel:
 
 
 def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None = None) -> float | None:
-    """EUR/m² prediction for a listing, using the (better-performing) model
-    at call time. Returns None if living_area_sqm is unknown — there's
-    nothing to predict a rate for."""
+    """EUR/m² prediction for a listing, using whichever of Linear/Forest/
+    Voting(Forest+XGBoost) has the best test-set R² at call time (see
+    TrainedRentModel.best_eval). Returns None if living_area_sqm is
+    unknown — there's nothing to predict a rate for."""
     if listing.living_area_sqm is None:
         return None
     if trained is None:
@@ -160,10 +227,17 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
                 # Unknown at prediction time — ListingData has no district/
                 # coordinates field. See module docstring.
                 "distance_from_center_km": 0.0,
+                "has_balcony": 1 if listing.has_balcony else 0,
+                "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
             }
         ]
     )
-    model = trained.forest_model if trained.forest_eval.r2 > trained.linear_eval.r2 else trained.linear_model
+    best_name = trained.best_eval.model_name
+    model = {
+        "Linear Regression": trained.linear_model,
+        "Random Forest": trained.forest_model,
+        "Voting (Forest + XGBoost)": trained.voting_model,
+    }[best_name]
     return max(float(model.predict(features)[0]), 0.0)
 
 

@@ -6,7 +6,9 @@ def test_train_produces_evaluated_models_on_real_data():
     result = train()
     assert result.linear_eval.n_test > 0
     assert result.forest_eval.n_test > 0
-    assert result.linear_eval.n_train + result.linear_eval.n_test <= 290
+    # Sanity bound, not a pin to today's exact row count — the training set
+    # grows whenever collect_training_data.py is rerun with more locations.
+    assert 0 < result.linear_eval.n_train + result.linear_eval.n_test < 10000
 
 
 def test_train_removes_some_outliers():
@@ -41,11 +43,16 @@ def test_predict_rent_per_sqm_returns_a_positive_rate():
 def test_predict_rent_per_sqm_uses_the_better_performing_model():
     listing = ListingData(source_url="t", source_site="manual", purchase_price=300000, living_area_sqm=70.0)
     fit = train()
-    expected_model = fit.forest_model if fit.forest_eval.r2 > fit.linear_eval.r2 else fit.linear_model
+    expected_model = {
+        "Linear Regression": fit.linear_model,
+        "Random Forest": fit.forest_model,
+        "Voting (Forest + XGBoost)": fit.voting_model,
+    }[fit.best_eval.model_name]
     predicted = predict_rent_per_sqm(listing, trained=fit)
     import pandas as pd
     features = pd.DataFrame([{
         "area_sqm": 70.0, "rooms": 2.0, "is_altbau": 0, "is_neubau": 0,
         "bundesland_avg_rent_per_sqm": 12.78, "distance_from_center_km": 0.0,
+        "has_balcony": 0, "has_fitted_kitchen": 0,
     }])
     assert predicted == max(float(expected_model.predict(features)[0]), 0.0)

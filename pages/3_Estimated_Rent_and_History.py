@@ -19,6 +19,7 @@ from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from phase2.rate_forecast.forecasting import fit_holt, forecast
 from phase2.rent_history.historical import ROOM_COUNT_SQM_RANGE, get_berlin_history
 from phase2.rent_model.model import train as train_rent_model
+from phase2.rent_model.region_clustering import cluster_regions
 from scraping.rent_comps import estimate_rent
 from utils.formatting import format_currency
 from utils.session_state import get_object_check
@@ -56,17 +57,21 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
     with st.spinner("Training on real Kleinanzeigen rental comps..."):
         rent_model_result = train_rent_model()
 
-    diag_col1, diag_col2 = st.columns(2)
+    diag_col1, diag_col2, diag_col3 = st.columns(3)
     with diag_col1:
         st.metric("Linear Regression R²", f"{rent_model_result.linear_eval.r2:.3f}")
         st.metric("Linear Regression MAE", f"{rent_model_result.linear_eval.mae:.2f} €/m²")
     with diag_col2:
         st.metric("Random Forest R²", f"{rent_model_result.forest_eval.r2:.3f}")
         st.metric("Random Forest MAE", f"{rent_model_result.forest_eval.mae:.2f} €/m²")
+    with diag_col3:
+        st.metric("Voting (Forest + XGBoost) R²", f"{rent_model_result.voting_eval.r2:.3f}")
+        st.metric("Voting (Forest + XGBoost) MAE", f"{rent_model_result.voting_eval.mae:.2f} €/m²")
     st.caption(
         f"Trained on {rent_model_result.linear_eval.n_train} rows, tested on {rent_model_result.linear_eval.n_test} "
         f"held-out rows (80/20 split). {rent_model_result.n_removed_as_outliers} rows removed as IQR "
-        "outliers on price/m² before fitting."
+        f"outliers on price/m² before fitting. **{rent_model_result.best_eval.model_name}** currently has the "
+        "best test-set R² and is the one actually used for predictions (see best_eval)."
     )
 
     diag_fig = go.Figure()
@@ -90,6 +95,48 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
     st.table(
         [{"Feature": name, "Coefficient": f"{coef:+.3f}"} for name, coef in rent_model_result.coefficients.items()]
     )
+
+    st.caption(
+        "Random Forest feature importance — shown as the interpretable member of the Voting "
+        "ensemble (XGBoost's own importances tell the same story; Random Forest's are easier to "
+        "read). Location and size dominate; balcony/kitchen barely register — the model currently "
+        "has very little information about the unit itself, only where it is and how big."
+    )
+    _importances = sorted(
+        zip(rent_model_result.coefficients.keys(), rent_model_result.forest_model.feature_importances_),
+        key=lambda x: -x[1],
+    )
+    st.table([{"Feature": name, "Importance": f"{imp:.1%}"} for name, imp in _importances])
+
+with st.expander("Regional rent clusters — unsupervised learning (technical)"):
+    st.caption(
+        "K-means groups the collected postal codes by rent characteristics alone (price/m², typical "
+        "unit size, age-mix, balcony rate) — not by geography or Bundesland. This is descriptive "
+        "(which regions behave alike), not predictive — it doesn't feed the rent estimate above."
+    )
+    with st.spinner("Clustering collected regions..."):
+        cluster_result = cluster_regions()
+    if cluster_result.silhouette < 0.25:
+        st.warning(
+            f"Silhouette score is only {cluster_result.silhouette:.2f} — the {cluster_result.k} clusters found "
+            "are real but not sharply separated. German rent variation is dominated by Bundesland-level "
+            "differences already captured elsewhere in this app; shown as-is, not inflated."
+        )
+    else:
+        st.caption(f"{cluster_result.k} clusters, silhouette score {cluster_result.silhouette:.2f}.")
+    st.table([
+        {
+            "Cluster": c.cluster_id,
+            "Locations": c.n_locations,
+            "Listings": c.n_listings,
+            "Avg €/m²": f"{c.avg_price_per_sqm:.2f}",
+            "Avg size (m²)": f"{c.avg_area_sqm:.0f}",
+            "% Altbau": f"{c.pct_altbau:.0%}",
+            "% Balcony": f"{c.pct_balcony:.0%}",
+            "Top Bundesländer": ", ".join(c.top_bundeslaender),
+        }
+        for c in cluster_result.clusters
+    ])
 
 if (listing.bundesland or "").strip().lower() != "berlin":
     st.info(

@@ -93,17 +93,23 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
     return fallback, source
 
 
-def fetch_raw_comps(plz: str) -> list[tuple[float, float, float | None, str | None]] | None:
-    """(price, area_sqm, rooms, era) tuples for every current Kleinanzeigen
-    rental listing near `plz`, unfiltered by target size/rooms/era — the
-    building block both find_comparable_rent_per_sqm (single-listing
-    estimate) and phase2/rent_model's training data collection use. None if
-    the postal code can't be resolved or the scrape fails."""
+def fetch_raw_comps(
+    plz: str, max_pages: int = 1
+) -> list[tuple[float, float, float | None, str | None, str]] | None:
+    """(price, area_sqm, rooms, era, card_text) tuples for every current
+    Kleinanzeigen rental listing near `plz`, unfiltered by target
+    size/rooms/era — the building block both find_comparable_rent_per_sqm
+    (single-listing estimate, always page 1 only — a live single-property
+    estimate doesn't need deep pagination) and phase2/rent_model's training
+    data collection (which passes a higher max_pages for statistical depth)
+    use. card_text is the raw card text (title + description snippet),
+    kept for NLP feature work. None if the postal code can't be resolved or
+    the scrape fails."""
     location_id = _resolve_location_id(plz)
     if location_id is None:
         return None
     try:
-        return _fetch_rental_comps(plz, location_id)
+        return _fetch_rental_comps(plz, location_id, max_pages=max_pages)
     except Exception:
         return None
 
@@ -127,7 +133,7 @@ def find_comparable_rent_per_sqm(
 
     filtered = [
         price / area
-        for price, area, rooms, era in comps
+        for price, area, rooms, era, _text in comps
         if area > 0
         and abs(area - target_area_sqm) / target_area_sqm <= _AREA_TOLERANCE
         and (target_rooms is None or rooms is None or abs(rooms - target_rooms) <= _ROOM_TOLERANCE)
@@ -187,35 +193,51 @@ def _resolve_location_id(plz: str) -> str | None:
     return None
 
 
-def _fetch_rental_comps(plz: str, location_id: str) -> list[tuple[float, float, float | None, str | None]]:
-    """Scrapes (price, living_area_sqm, rooms, era) tuples from current
-    Kleinanzeigen "Wohnung mieten" listings in the given location, skipping
-    furnished/short-term listings (see _EXCLUDE_KEYWORDS)."""
-    url = f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+def _fetch_rental_comps(
+    plz: str, location_id: str, max_pages: int = 1
+) -> list[tuple[float, float, float | None, str | None, str]]:
+    """Scrapes (price, living_area_sqm, rooms, era, card_text) tuples from
+    current Kleinanzeigen "Wohnung mieten" listings in the given location,
+    skipping furnished/short-term listings (see _EXCLUDE_KEYWORDS).
+
+    max_pages: how many search-result pages to fetch (page 2+ uses the
+    "s-seite:N/..." URL segment, confirmed against a live page before this
+    was added — each page holds ~25 cards). Stops early if a page returns
+    no cards at all (end of real results), rather than always fetching
+    max_pages requests regardless of how many listings actually exist."""
+    comps: list[tuple[float, float, float | None, str | None, str]] = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
             page = browser.new_page(user_agent=_USER_AGENT)
-            page.goto(url, wait_until="domcontentloaded", timeout=20_000)
-            page.wait_for_timeout(1000)
-            card_texts = page.locator("article.aditem").all_inner_texts()
+            for page_num in range(1, max_pages + 1):
+                url = (
+                    f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+                    if page_num == 1
+                    else f"https://www.kleinanzeigen.de/s-seite:{page_num}/wohnung-mieten/{plz}/c203l{location_id}"
+                )
+                page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+                page.wait_for_timeout(1000)
+                card_texts = page.locator("article.aditem").all_inner_texts()
+                if not card_texts:
+                    break
+                for text in card_texts:
+                    if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
+                        continue
+                    comp = _parse_comp(text)
+                    if comp is not None:
+                        comps.append(comp)
         finally:
             browser.close()
 
-    comps = []
-    for text in card_texts:
-        if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
-            continue
-        comp = _parse_comp(text)
-        if comp is not None:
-            comps.append(comp)
     return comps
 
 
-def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None] | None:
-    """Extracts (price, area, rooms, era) from a listing card's text, e.g.
-    "...\\nAltbauwohnung...\\n89,14 m² · 3 Zi.\\n2.585 €" -> (2585.0, 89.14, 3.0, "altbau")."""
+def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None, str] | None:
+    """Extracts (price, area, rooms, era, card_text) from a listing card's
+    text, e.g. "...\\nAltbauwohnung...\\n89,14 m² · 3 Zi.\\n2.585 €" ->
+    (2585.0, 89.14, 3.0, "altbau", "...\\nAltbauwohnung...")."""
     match = _COMP_RE.search(card_text)
     if not match:
         return None
@@ -226,4 +248,4 @@ def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None]
     price = parse_price(price_str)
     if area is None or price is None or area <= 0:
         return None
-    return price, area, rooms, _era_from_text(card_text)
+    return price, area, rooms, _era_from_text(card_text), card_text
