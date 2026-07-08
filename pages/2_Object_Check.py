@@ -1,9 +1,11 @@
 """Step 2 — Object Check.
 
-User pastes a listing URL. Kleinanzeigen.de listings are scraped
-automatically via Playwright. Immowelt/ImmoScout24 URLs (and anything else
-that isn't Kleinanzeigen, or any scrape failure) fall back to a manual input
-form — never a blank screen. Then compare against Step 1's buying power.
+User pastes a listing URL. Kleinanzeigen.de, immobilien.de, and Quoka.de
+listings are scraped automatically via Playwright (see
+config.settings.SUPPORTED_SOURCES). Immowelt/ImmoScout24/Kalaydo URLs (AGB-
+blocked, config.settings.MANUAL_ONLY_SOURCES) and anything else unrecognized,
+or any scrape failure, fall back to a manual input form — never a blank
+screen. Then compare against Step 1's buying power.
 """
 
 from __future__ import annotations
@@ -40,8 +42,8 @@ for _k, _v in load_form_state(_PAGE_KEY).items():
 st.set_page_config(page_title="Object Check — DealWise", page_icon="🏠", layout="wide")
 st.title("Step 2 — Object Check")
 st.caption(
-    "Paste a Kleinanzeigen.de listing URL for automatic analysis. "
-    "Other sites (Immowelt, ImmoScout24) aren't auto-scraped yet — "
+    "Paste a Kleinanzeigen.de, immobilien.de, or Quoka.de listing URL for automatic analysis. "
+    "Other sites (Immowelt, ImmoScout24) aren't auto-scraped — "
     "you'll get a quick manual entry form instead."
 )
 

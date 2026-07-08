@@ -135,8 +135,9 @@ STAFFELMIETE_TYPICAL_ANNUAL_GROWTH = 0.03
 # ── Listing sources ───────────────────────────────────────────────────────────
 # Immowelt (DataDome) and ImmoScout24 (AWS WAF) both block automated access to
 # their listing detail pages — confirmed by direct testing, not assumption.
-# Kleinanzeigen.de has no bot protection on listing pages, so it's the only
-# auto-scraped source for now. Revisit Immowelt/ImmoScout24 (likely via a paid
-# unblocking service) once the rest of the app is fully functional.
-SUPPORTED_SOURCES = ["kleinanzeigen.de"]
-MANUAL_ONLY_SOURCES = ["immowelt.de", "immobilienscout24.de", "immonet.de"]
+# AGB-checked directly for all three (no scraping/bot/crawler prohibition
+# found) — see research/german_real_estate_platforms_scraping.md. The other
+# three below have an explicit AGB ban (ImmoScout24, Kalaydo/markt.de) or
+# active bot protection in practice (Immowelt: DataDome) and stay manual-only.
+SUPPORTED_SOURCES = ["kleinanzeigen.de", "immobilien.de", "quoka.de"]
+MANUAL_ONLY_SOURCES = ["immowelt.de", "immobilienscout24.de", "immonet.de", "markt.de"]
