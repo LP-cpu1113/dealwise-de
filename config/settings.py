@@ -90,6 +90,15 @@ AVG_RENT_PER_SQM_BY_BUNDESLAND: dict[str, float] = {
 }
 ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also unknown
 
+# Berlin, "Nach 2015" (built after 2015) construction-age band, 2026 —
+# immoportal.com's Mietspiegel Berlin page, verbatim: "Nach 2015: 20,06 €/m²
+# (2026)". Deliberately separate from AVG_RENT_PER_SQM_BY_BUNDESLAND's
+# blended Berlin figure (17.86 €/m²) — Neubau rents meaningfully above the
+# citywide blend, found while investigating why a real 2017-built listing's
+# predicted rent looked too low (research this session, not yet independently
+# cross-verified against a second source — see [[feedback-financial-rigor]]).
+BERLIN_NEUBAU_RENT_PER_SQM = 20.06
+
 # ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────
 ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung (building only, not tenant Hausrat), €/m²/year — research/building_insurance_cost.md
 ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld

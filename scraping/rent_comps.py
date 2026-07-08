@@ -17,6 +17,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 from core.models import ListingData
+from config.settings import BERLIN_NEUBAU_RENT_PER_SQM
 from core.object_check import estimate_market_rent as _fallback_estimate_market_rent
 from phase2.rent_model.model import predict_rent_per_sqm
 from scraping.parser import parse_area, parse_price
@@ -73,11 +74,19 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
       2. A median from real, current comparable Kleinanzeigen rental
          listings near the property (same postal code, similar size) — most
          precise, but needs enough live comps nearby (_MIN_COMPS) to trust.
-      3. phase2/rent_model's hedonic regression (trained on real comps
-         across 12 Bundesländer, see phase2/rent_model/model.py) — used when
+      3. For Berlin Neubau (built 2015+) specifically: a sourced external
+         benchmark (settings.BERLIN_NEUBAU_RENT_PER_SQM), ahead of the
+         trained model — found this session that the model's own Neubau
+         training signal is thin (real example: a 2017-built Berlin unit's
+         model-predicted rent looked implausibly low, and the model's own
+         Neubau row count/coefficient don't yet fully compensate for that
+         even after this session's data-quality fixes). Single-source,
+         not independently cross-verified — see settings.py's own comment.
+      4. phase2/rent_model's hedonic regression (trained on real comps
+         across 16 Bundesländer, see phase2/rent_model/model.py) — used when
          there aren't enough live comps for tier 2's median, but there's
          still a living area to predict a rate for.
-      4. core.object_check's Bundesland-average / yield-based fallback.
+      5. core.object_check's Bundesland-average / yield-based fallback.
     """
     if listing.listed_rent:
         return listing.listed_rent, "the listing's own stated rent"
@@ -88,6 +97,17 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
         rent_per_sqm = find_comparable_rent_per_sqm(plz, listing.living_area_sqm, listing.rooms, target_era)
         if rent_per_sqm is not None:
             return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
+
+    if (
+        (listing.bundesland or "").strip().lower() == "berlin"
+        and listing.year_built
+        and listing.year_built >= 2015
+        and listing.living_area_sqm
+    ):
+        return (
+            listing.living_area_sqm * BERLIN_NEUBAU_RENT_PER_SQM,
+            "a sourced Berlin Neubau (built 2015+) rent benchmark",
+        )
 
     if listing.living_area_sqm:
         predicted_rent_per_sqm = predict_rent_per_sqm(listing)
