@@ -15,7 +15,8 @@ import streamlit as st
 
 from core.deal_analysis import analyze_deal
 from core.object_check import check_object
-from scraping.sale_listings import find_similar_deals
+from phase2.rent_model.clip_photo_score import score_listing_modernness
+from scraping.sale_listings import fetch_photo_urls, find_similar_deals
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, set_object_check
 
@@ -87,13 +88,29 @@ if suggestions is not None:
                 else:
                     st.caption("Full analysis unavailable for this listing (missing purchase price).")
 
-                link_col, load_col = st.columns(2)
+                link_col, load_col, photo_col = st.columns(3)
                 with link_col:
                     st.link_button(f"View listing on {c.source}", c.href)
                 with load_col:
                     if object_check is not None and st.button("Load into Deal Analysis", key=f"load_{c.href}"):
                         set_object_check(object_check)
                         st.switch_page("pages/6_Deal_Analysis.py")
+                with photo_col:
+                    if st.button("Score photos (CLIP)", key=f"clip_{c.href}"):
+                        with st.spinner("Scoring photo condition — first run downloads the CLIP model..."):
+                            photo_urls = fetch_photo_urls(c)
+                            score = score_listing_modernness(photo_urls) if photo_urls else None
+                        st.session_state[f"_clip_score_{c.href}"] = score
+
+                clip_score = st.session_state.get(f"_clip_score_{c.href}")
+                if clip_score is not None:
+                    st.caption(
+                        f"📷 Photo condition score: **{clip_score:.0%} modern** (CLIP, averaged across all "
+                        "photos — a supplementary signal, not part of the yield/score above. Validated on "
+                        "only 15 listings so far, see phase2/rent_model/clip_photo_score.py — informational, not authoritative)."
+                    )
+                elif f"_clip_score_{c.href}" in st.session_state:
+                    st.caption("Photo condition score unavailable — no scoreable photos found on this listing.")
 
 st.caption(
     "Sorted by Investment Score (same 0-100 scale as Step 3) — gross yield alone doesn't account for "

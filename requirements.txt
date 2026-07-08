@@ -16,6 +16,11 @@ scikit-learn==1.9.0
 numpy==2.4.6
 pandas==2.3.3
 
+# CLIP photo condition scoring (Deal Suggestions, supplementary signal only)
+torch==2.13.0
+transformers==5.13.0
+pillow==11.3.0
+
 # Utilities
 python-dotenv==1.1.0
 httpx==0.28.1

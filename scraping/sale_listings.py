@@ -236,6 +236,28 @@ def fetch_sale_candidates(city_slug: str = "berlin") -> list[SaleCandidate]:
     return _fetch_immobilien_de_candidates(city_slug) + _fetch_quoka_candidates(city_slug)
 
 
+def fetch_photo_urls(candidate: SaleCandidate) -> list[str]:
+    """One extra detail-page visit, on demand only (see pages/9_Deal_Suggestions.py
+    — this isn't called for every candidate automatically, only when the
+    user explicitly asks to score one). Site-specific photo URL patterns
+    confirmed by direct inspection this session (immobilien.de:
+    research/immobilien_de_scraping_findings.md; Quoka: research/quoka_scraping_findings.md)."""
+    url_marker = "estate_attachments" if candidate.source == "immobilien.de" else "s3.quoka.de/quoka/"
+    urls: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(user_agent=_USER_AGENT)
+        page.goto(candidate.href, wait_until="domcontentloaded", timeout=20_000)
+        page.wait_for_timeout(1000)
+        _accept_cookies(page, candidate.source)
+        for img in page.locator("img").all():
+            src = img.get_attribute("src")
+            if src and url_marker in src:
+                urls.append(src if src.startswith("http") else "https://www." + candidate.source + src)
+        browser.close()
+    return urls
+
+
 def find_similar_deals(
     budget: float,
     city_slug: str = "berlin",
