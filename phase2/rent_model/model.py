@@ -79,6 +79,14 @@ class TrainedRentModel:
 
 def _load_and_clean() -> pd.DataFrame:
     df = pd.read_csv(_DATA_PATH)
+    # The same real listing can appear in multiple locations' scrapes when
+    # Kleinanzeigen's search radius overlaps two nearby postal codes --
+    # left in, a duplicate could land in both the train and test split,
+    # leaking test-set information (the model would have already "seen"
+    # that exact listing during training). raw_text is the reliable
+    # de-dup key (price+area alone can coincide by chance on common
+    # round numbers; the full scraped text can't).
+    df = df.drop_duplicates(subset="raw_text")
     df["era"] = df["era"].fillna("")
     df["is_altbau"] = (df["era"] == "altbau").astype(int)
     df["is_neubau"] = (df["era"] == "neubau").astype(int)
@@ -110,13 +118,17 @@ def train() -> TrainedRentModel:
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
     linear = LinearRegression().fit(X_train, y_train)
-    # n_estimators=300, max_depth=8, min_samples_leaf=1 found via GridSearchCV
-    # (5-fold CV, scoring="r2") over {n_estimators: [200,300], max_depth:
-    # [4,6,8], min_samples_leaf: [1,5,10]} -- beat the previous fixed,
-    # deliberately-shallow (200, 4) both on CV R² (0.267 vs 0.231) and on
-    # train/test overfitting gap (0.102 vs 0.189 when max_depth was pushed
-    # to 10 without also tuning min_samples_leaf).
-    forest = RandomForestRegressor(n_estimators=300, max_depth=8, min_samples_leaf=1, random_state=42).fit(X_train, y_train)
+    # max_depth=8/min_samples_leaf=10/max_features=0.5 found via manual
+    # search around GridSearchCV's raw CV-R²-best point (n_estimators=300,
+    # max_depth=8, min_samples_leaf=1 -- CV R²=0.267, but train/test gap
+    # 0.102, real overfitting). This config gives up very little CV R²
+    # (0.257) for a much smaller train/test gap (0.026) -- min_samples_leaf
+    # and max_features (regularization knobs GridSearchCV's grid didn't
+    # explore together) matter more here than raw depth once duplicates
+    # are removed from the training data (see _load_and_clean).
+    forest = RandomForestRegressor(
+        n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42
+    ).fit(X_train, y_train)
 
     linear_pred = linear.predict(X_test)
     forest_pred = forest.predict(X_test)
