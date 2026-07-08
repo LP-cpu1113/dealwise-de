@@ -1,0 +1,64 @@
+from scraping.sale_listings import SaleCandidate, _parse_sale_card, find_similar_deals
+
+
+def test_parse_sale_card_extracts_price_area_rooms_and_real_title():
+    text = (
+        "Top Inserat\n"
+        "2-Zimmer-Wohnung nebst Balkon\n"
+        "360.000 €\n"
+        "Kaufpreis\n"
+        "10119 Berlin\n"
+        "Fläche\n"
+        "55 m²\n"
+        "Zimmer\n"
+        "2"
+    )
+    candidate = _parse_sale_card("/wohnen/9704820", text)
+    assert candidate is not None
+    assert candidate.price == 360000.0
+    assert candidate.area_sqm == 55.0
+    assert candidate.rooms == 2.0
+    assert candidate.plz == "10119"
+    # Real title, not the "Top Inserat" promo tag on the line before it.
+    assert candidate.title == "2-Zimmer-Wohnung nebst Balkon"
+    assert candidate.has_balcony is True
+
+
+def test_parse_sale_card_handles_amenity_tags_before_title():
+    text = (
+        "Balkon\nEinbauküche\nPremium\n"
+        "Bezugsfreie 3-Zi. Wohnung mit 2 Bädern, Balkon, Stellplatz & Concierge-Service in Prenzlauer Berg\n"
+        "575.000 €\nKaufpreis\n8582,09 € / m²\n10435 Berlin\nFläche\n67 m²\nZimmer\n3\nEtage"
+    )
+    candidate = _parse_sale_card("/wohnen/9708565", text)
+    assert candidate is not None
+    assert candidate.title.startswith("Bezugsfreie 3-Zi.")
+    assert candidate.has_fitted_kitchen is True
+
+
+def test_parse_sale_card_returns_none_without_price_or_area():
+    assert _parse_sale_card("/wohnen/x", "Some listing with no numbers at all") is None
+
+
+def test_find_similar_deals_filters_out_over_budget_and_ranks_by_yield(monkeypatch):
+    candidates = [
+        SaleCandidate(
+            href="/wohnen/1", title="Cheap high-yield", price=150000, area_sqm=50,
+            rooms=2, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+        ),
+        SaleCandidate(
+            href="/wohnen/2", title="Over budget", price=999000, area_sqm=200,
+            rooms=5, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+        ),
+        SaleCandidate(
+            href="/wohnen/3", title="Affordable, lower yield", price=380000, area_sqm=90,
+            rooms=3, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+        ),
+    ]
+    monkeypatch.setattr("scraping.sale_listings.fetch_sale_candidates", lambda city_slug: candidates)
+
+    suggestions = find_similar_deals(budget=400000, city_slug="berlin", max_results=5)
+
+    assert {s.candidate.href for s in suggestions} == {"/wohnen/1", "/wohnen/3"}
+    assert all(s.candidate.price <= 400000 for s in suggestions)
+    assert suggestions[0].gross_yield >= suggestions[-1].gross_yield
