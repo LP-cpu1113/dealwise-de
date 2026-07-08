@@ -49,7 +49,10 @@ from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from core.models import ListingData
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
-_FEATURES = ["area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm", "distance_from_center_km"]
+_FEATURES = [
+    "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
+    "distance_from_center_km", "has_balcony", "has_fitted_kitchen",
+]
 
 
 @dataclass
@@ -82,6 +85,13 @@ def _load_and_clean() -> pd.DataFrame:
     df["bundesland_avg_rent_per_sqm"] = df["bundesland"].map(AVG_RENT_PER_SQM_BY_BUNDESLAND).fillna(
         AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
     )
+    # has_balcony/has_fitted_kitchen are None when the (short, card-level)
+    # text simply didn't mention it — not confirmed absent. Treated as 0
+    # here (not 1) since "mentioned" is the only confident signal this
+    # keyword search gives; a real absence-vs-unknown split would need
+    # richer text than the search card provides.
+    df["has_balcony"] = (df["has_balcony"] == True).astype(int)  # noqa: E712
+    df["has_fitted_kitchen"] = (df["has_fitted_kitchen"] == True).astype(int)  # noqa: E712
     df["price_per_sqm"] = df["price"] / df["area_sqm"]
 
     q1, q3 = df["price_per_sqm"].quantile([0.25, 0.75])
@@ -160,6 +170,8 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
                 # Unknown at prediction time — ListingData has no district/
                 # coordinates field. See module docstring.
                 "distance_from_center_km": 0.0,
+                "has_balcony": 1 if listing.has_balcony else 0,
+                "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
             }
         ]
     )

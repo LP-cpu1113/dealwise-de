@@ -6,7 +6,9 @@ def test_train_produces_evaluated_models_on_real_data():
     result = train()
     assert result.linear_eval.n_test > 0
     assert result.forest_eval.n_test > 0
-    assert result.linear_eval.n_train + result.linear_eval.n_test <= 290
+    # Sanity bound, not a pin to today's exact row count — the training set
+    # grows whenever collect_training_data.py is rerun with more locations.
+    assert 0 < result.linear_eval.n_train + result.linear_eval.n_test < 10000
 
 
 def test_train_removes_some_outliers():
@@ -47,5 +49,6 @@ def test_predict_rent_per_sqm_uses_the_better_performing_model():
     features = pd.DataFrame([{
         "area_sqm": 70.0, "rooms": 2.0, "is_altbau": 0, "is_neubau": 0,
         "bundesland_avg_rent_per_sqm": 12.78, "distance_from_center_km": 0.0,
+        "has_balcony": 0, "has_fitted_kitchen": 0,
     }])
     assert predicted == max(float(expected_model.predict(features)[0]), 0.0)
