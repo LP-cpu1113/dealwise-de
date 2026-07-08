@@ -19,6 +19,7 @@ from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from phase2.rate_forecast.forecasting import fit_holt, forecast
 from phase2.rent_history.historical import ROOM_COUNT_SQM_RANGE, get_berlin_history
 from phase2.rent_model.model import train as train_rent_model
+from phase2.rent_model.region_clustering import cluster_regions
 from scraping.rent_comps import estimate_rent
 from utils.formatting import format_currency
 from utils.session_state import get_object_check
@@ -106,6 +107,36 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
         key=lambda x: -x[1],
     )
     st.table([{"Feature": name, "Importance": f"{imp:.1%}"} for name, imp in _importances])
+
+with st.expander("Regional rent clusters — unsupervised learning (technical)"):
+    st.caption(
+        "K-means groups the collected postal codes by rent characteristics alone (price/m², typical "
+        "unit size, age-mix, balcony rate) — not by geography or Bundesland. This is descriptive "
+        "(which regions behave alike), not predictive — it doesn't feed the rent estimate above."
+    )
+    with st.spinner("Clustering collected regions..."):
+        cluster_result = cluster_regions()
+    if cluster_result.silhouette < 0.25:
+        st.warning(
+            f"Silhouette score is only {cluster_result.silhouette:.2f} — the {cluster_result.k} clusters found "
+            "are real but not sharply separated. German rent variation is dominated by Bundesland-level "
+            "differences already captured elsewhere in this app; shown as-is, not inflated."
+        )
+    else:
+        st.caption(f"{cluster_result.k} clusters, silhouette score {cluster_result.silhouette:.2f}.")
+    st.table([
+        {
+            "Cluster": c.cluster_id,
+            "Locations": c.n_locations,
+            "Listings": c.n_listings,
+            "Avg €/m²": f"{c.avg_price_per_sqm:.2f}",
+            "Avg size (m²)": f"{c.avg_area_sqm:.0f}",
+            "% Altbau": f"{c.pct_altbau:.0%}",
+            "% Balcony": f"{c.pct_balcony:.0%}",
+            "Top Bundesländer": ", ".join(c.top_bundeslaender),
+        }
+        for c in cluster_result.clusters
+    ])
 
 if (listing.bundesland or "").strip().lower() != "berlin":
     st.info(
