@@ -22,6 +22,7 @@ from config.settings import (
     FINANCING_SCORE_PER_LTV_POINT,
     HAUSGELD_LANDLORD_SHARE,
     LAND_VALUE_RATIO,
+    REFINANCING_NEGLIGIBLE_BALANCE_EUR,
     REFINANCING_RISK_SCORE,
     SCORE_WEIGHTS,
     TAX_EFFICIENCY_SCORE_EUR_PER_POINT,
@@ -95,7 +96,12 @@ def analyze_deal(
     break_even_rent = calculate_break_even_rent(
         monthly_mortgage_payment, hausgeld_net_monthly, insurance_monthly
     )
-    refinancing_risk = calculate_refinancing_risk(buying_power.fixed_rate_term_years, ltv_tier)
+    equity_at_fixed_term = calculate_equity_after_n_years(
+        purchase_price, loan_amount, buying_power.tilgung_rate, interest_rate,
+        years=buying_power.fixed_rate_term_years,
+    )
+    remaining_balance_at_term = purchase_price - equity_at_fixed_term
+    refinancing_risk = calculate_refinancing_risk(buying_power.fixed_rate_term_years, ltv_tier, remaining_balance_at_term)
 
     vacancy_risk = _clamp(1 - (monthly_rent - break_even_rent) / monthly_rent, 0.0, 1.0) if monthly_rent > 0 else 1.0
     interest_rate_risk = REFINANCING_RISK_SCORE[refinancing_risk]
@@ -276,10 +282,23 @@ def calculate_break_even_rent(
     return mortgage_payment + hausgeld_net + insurance
 
 
-def calculate_refinancing_risk(fixed_rate_term_years: int, ltv_tier: int) -> str:
+def calculate_refinancing_risk(
+    fixed_rate_term_years: int, ltv_tier: int, remaining_balance_at_term: float = float("inf")
+) -> str:
     """Returns "low" | "medium" | "high". Shorter fixed-rate terms mean more
     exposure to future rate changes at refinancing; higher LTV means less
-    equity cushion — both increase risk."""
+    equity cushion — both increase risk.
+
+    remaining_balance_at_term: the actual euro balance left when the fixed
+    term ends. A percentage of the original loan doesn't work here — 10%
+    of an €800k loan is still €80k, real refinancing exposure, while 10% of
+    a small loan might be pocket change. Below REFINANCING_NEGLIGIBLE_BALANCE_EUR
+    (an assumption, not a sourced figure — a lump sum a household could
+    plausibly just pay off instead of taking out a new mortgage for it),
+    LTV stops mattering, so risk is always "low"."""
+    if remaining_balance_at_term < REFINANCING_NEGLIGIBLE_BALANCE_EUR:
+        return "low"
+
     risk_points = 0
     if fixed_rate_term_years <= 10:
         risk_points += 2

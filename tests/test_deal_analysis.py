@@ -47,6 +47,16 @@ def test_calculate_refinancing_risk_combinations():
     assert calculate_refinancing_risk(fixed_rate_term_years=10, ltv_tier=100) == "high"
 
 
+def test_calculate_refinancing_risk_is_low_if_little_balance_remains():
+    """A high enough Tilgung rate can nearly (or fully) amortize the loan
+    before the fixed term ends — too little left to meaningfully refinance,
+    so LTV stops mattering. Uses an absolute euro balance, not a percentage
+    of the original loan: 10% of an €800k loan is still real exposure."""
+    assert calculate_refinancing_risk(fixed_rate_term_years=10, ltv_tier=100, remaining_balance_at_term=0.0) == "low"
+    assert calculate_refinancing_risk(fixed_rate_term_years=10, ltv_tier=100, remaining_balance_at_term=1800.0) == "low"
+    assert calculate_refinancing_risk(fixed_rate_term_years=10, ltv_tier=100, remaining_balance_at_term=80000.0) == "high"
+
+
 def test_calculate_monthly_cash_flow():
     cash_flow = calculate_monthly_cash_flow(
         rent=1500, mortgage_payment=900, hausgeld_net=40, insurance=20

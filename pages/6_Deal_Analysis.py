@@ -127,7 +127,9 @@ st.caption(
     f"**Refinancing risk — {result.refinancing_risk}:** based on your {buying_power.fixed_rate_term_years}-year "
     f"fixed-rate term (Sollzinsbindung) — a shorter term means more exposure to rate changes when it ends — "
     f"and financing at the {result.bankability_ltv_tier}% LTV tier — the higher the tier, the thinner your "
-    f"equity cushion at refinancing (Anschlussfinanzierung)."
+    f"equity cushion at refinancing (Anschlussfinanzierung). If your Tilgung rate is high enough to fully "
+    f"repay the loan before the fixed term ends, this is always \"low\" instead — there's nothing left to "
+    f"refinance, so the LTV tier stops mattering."
 )
 
 try:

@@ -119,6 +119,7 @@ FINANCING_SCORE_PER_LTV_POINT = 2.5         # points lost per 1% of LTV above th
 TAX_EFFICIENCY_SCORE_EUR_PER_POINT = 50.0   # each €50 of year-1 deductible loss/profit = 1 point, from a neutral 50
 DEAL_QUALITY_SCORE_PER_RATIO_POINT = 200.0  # each 1% listing price is above/below estimated value = 2 points, from a neutral 50
 REFINANCING_RISK_SCORE: dict[str, float] = {"low": 0.2, "medium": 0.5, "high": 0.9}
+REFINANCING_NEGLIGIBLE_BALANCE_EUR = 15000.0  # a lump sum plausibly paid off in cash instead of refinanced — an assumption, not a sourced figure
 
 # ── AfA (depreciation) ───────────────────────────────────────────────────────
 AFA_RATE_POST_1924 = 0.02    # 2% per year for buildings built after 1924
