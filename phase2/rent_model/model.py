@@ -94,6 +94,19 @@ def _load_and_clean() -> pd.DataFrame:
     # de-dup key (price+area alone can coincide by chance on common
     # round numbers; the full scraped text can't).
     df = df.drop_duplicates(subset="raw_text")
+    # WBS-restricted (Wohnberechtigungsschein) / geförderter Wohnungsbau
+    # listings are legally rent-capped social housing, not free-market rent
+    # — mixing them in understates price_per_sqm, same reasoning as the
+    # vermietet/furnished exclusions in scraping/rent_comps.py's live-scrape
+    # filter (this list is separate, not shared, to avoid a circular import:
+    # rent_comps.py already imports predict_rent_per_sqm from this module).
+    # Found via a real example: a small Neubau unit's predicted rent looked
+    # too low, and 14/4358 rows (2/177 Neubau-tagged) turned out to mention
+    # this — small overall impact, but real and worth excluding on principle.
+    _wbs_mask = df["raw_text"].fillna("").str.lower().str.contains(
+        "wbs|wohnberechtigungsschein|sozialwohnung|gefördert|förderung", regex=True
+    )
+    df = df[~_wbs_mask]
     df["era"] = df["era"].fillna("")
     df["is_altbau"] = (df["era"] == "altbau").astype(int)
     df["is_neubau"] = (df["era"] == "neubau").astype(int)

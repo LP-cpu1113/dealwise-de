@@ -20,13 +20,19 @@ _ENERGY_CLASS_RE = re.compile(r"Energieeffizienzklasse:?\s*([A-H]\+{0,2})", re.I
 # Provision are structured there). Best-effort keyword search over the
 # free-text description instead — a miss means "not mentioned", not
 # "confirmed absent", since not every listing spells out every amenity.
-_KITCHEN_KEYWORDS = ("einbauküche", "ebk")
+_KITCHEN_KEYWORDS = ("einbauküche", "ebk", "küche")  # "küche" alone catches "Neue Küche" etc., real gap found manually
 _BALCONY_KEYWORDS = ("balkon", "terrasse")
 _ELEVATOR_KEYWORDS = ("aufzug", "fahrstuhl", "lift")
+# "Provisionsfrei" is very often right in the title itself (real example:
+# "PROVISIONSFREIES HAUPTSTADT-INVESTMENT: ..."), not just the structured
+# Maklerprovision/Provision detail field — checked both places. A stated
+# percentage/amount ("3,57 % inkl. MwSt.") means a real fee, not "frei".
+_PROVISIONSFREI_KEYWORDS = ("provisionsfrei", "keine provision", "courtagefrei", "ohne provision", "ohne makler")
 # Matches a renovation year on either side of the keyword: "saniert 2015" /
 # "renoviert: 2020" as well as "2018 vollständig saniert" / "2019 im Zuge
 # einer Modernisierung" — German phrasing puts the year on both sides about
 # equally often, so a one-directional regex would miss half of them.
+_HAUSGELD_TEXT_RE = re.compile(r"Hausgeld.{0,60}?([\d.,]+)\s*€", re.IGNORECASE)
 _RENOVATION_YEAR_RE = re.compile(
     r"(?:(\d{4})\D{0,20}(?:kernsanier\w*|sanier\w*|renovier\w*|modernisier\w*)"
     r"|(?:kernsanier\w*|sanier\w*|renovier\w*|modernisier\w*)\D{0,20}(\d{4}))",
@@ -116,6 +122,29 @@ def parse_last_renovated_year(description_text: str | None) -> int | None:
     return year if 1900 <= year <= 2100 else None
 
 
+def parse_hausgeld_from_text(description_text: str | None) -> float | None:
+    """Fallback for when Hausgeld isn't in the structured details table at
+    all — real example found it only stated in prose ("Das Hausgeld betrug
+    im Abrechnungsjahr 2024 rund 230,70 € pro Monat"), with no "Hausgeld"
+    row in the listing's own cost table."""
+    if not description_text:
+        return None
+    match = _HAUSGELD_TEXT_RE.search(description_text)
+    return parse_price(match.group(1)) if match else None
+
+
+def _is_provisionsfrei(title: str | None, description: str | None, details: dict) -> bool | None:
+    """True if title/description/the structured Provision(sprovision) field
+    says no buyer-side broker fee applies. Checks the title first — real
+    example found "provisionsfrei" as effectively the first word of the
+    listing's own H1, not buried in prose or only in the details table."""
+    provision_field = details.get("Maklerprovision") or details.get("Provision") or ""
+    combined = " ".join(filter(None, [title, description, provision_field])).lower()
+    if not combined.strip():
+        return None
+    return True if any(kw in combined for kw in _PROVISIONSFREI_KEYWORDS) else None
+
+
 def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData:
     """Assembles a ListingData from a normalized raw field dict.
 
@@ -125,6 +154,7 @@ def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData
     """
     details = raw.get("details", {})
     description = raw.get("description")
+    title = raw.get("title")
 
     return ListingData(
         source_url=source_url,
@@ -137,9 +167,10 @@ def to_listing_data(raw: dict, source_url: str, source_site: str) -> ListingData
         energy_class=parse_energy_class(description),
         location=raw.get("locality"),
         listed_rent=None,
-        hausgeld=parse_price(details.get("Hausgeld")),
+        hausgeld=parse_price(details.get("Hausgeld")) or parse_hausgeld_from_text(description),
         has_fitted_kitchen=_mentions_any(description, _KITCHEN_KEYWORDS),
         has_balcony=_mentions_any(description, _BALCONY_KEYWORDS),
         has_elevator=_mentions_any(description, _ELEVATOR_KEYWORDS),
+        is_provisionsfrei=_is_provisionsfrei(title, description, details),
         was_manually_entered=False,
     )

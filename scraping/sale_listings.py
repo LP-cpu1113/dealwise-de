@@ -43,7 +43,7 @@ from playwright.sync_api import sync_playwright
 
 from core.models import ListingData
 from phase2.rent_model.model import TrainedRentModel, predict_rent_per_sqm, train
-from scraping.parser import _BALCONY_KEYWORDS, _KITCHEN_KEYWORDS, _mentions_any, to_listing_data
+from scraping.parser import _BALCONY_KEYWORDS, _KITCHEN_KEYWORDS, _is_provisionsfrei, _mentions_any, to_listing_data
 from scraping.playwright_scraper import _accept_cookies, _extract_quoka
 from scraping.rent_comps import extract_plz
 
@@ -93,6 +93,7 @@ class SaleCandidate:
     has_balcony: bool | None
     has_fitted_kitchen: bool | None
     is_tenant_occupied: bool | None  # see _is_tenant_occupied — None means not mentioned either way
+    is_provisionsfrei: bool | None  # see _is_provisionsfrei (scraping/parser.py) — None means not mentioned either way
 
 
 @dataclass
@@ -135,9 +136,11 @@ def _parse_sale_card(href: str, text: str) -> SaleCandidate | None:
         plz=plz_m.group(1) if plz_m else None,
         has_balcony=_mentions_any(text, _BALCONY_KEYWORDS),
         has_fitted_kitchen=_mentions_any(text, _KITCHEN_KEYWORDS),
-        # The whole card text, title included — "Vermietet!" is very often
-        # the very first word of the title itself, not buried in prose.
+        # The whole card text, title included — "Vermietet!" and
+        # "Provisionsfrei" are very often the very first word of the title
+        # itself, not buried in prose.
         is_tenant_occupied=_is_tenant_occupied(text),
+        is_provisionsfrei=_is_provisionsfrei(text, None, {}),
     )
 
 
@@ -225,6 +228,7 @@ def _fetch_quoka_candidates(city_slug: str) -> list[SaleCandidate]:
                 has_balcony=listing.has_balcony,
                 has_fitted_kitchen=listing.has_fitted_kitchen,
                 is_tenant_occupied=_is_tenant_occupied(raw["title"] + " " + raw.get("description", "")),
+                is_provisionsfrei=listing.is_provisionsfrei,
             ))
         browser.close()
     return candidates
@@ -287,6 +291,7 @@ def find_similar_deals(
             bundesland="Berlin" if city_slug == "berlin" else None,
             has_balcony=candidate.has_balcony,
             has_fitted_kitchen=candidate.has_fitted_kitchen,
+            is_provisionsfrei=candidate.is_provisionsfrei,
         )
         rent_per_sqm = predict_rent_per_sqm(listing, trained=trained)
         if rent_per_sqm is None:

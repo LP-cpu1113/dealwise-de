@@ -78,6 +78,7 @@ class ListingData(BaseModel):
     has_fitted_kitchen: bool | None = None   # Einbauküche — worth ~50-120€/month in rent (praxiswissen-immobilien.de)
     has_balcony: bool | None = None           # Balkon/Terrasse — worth ~50-90€/month in rent
     has_elevator: bool | None = None          # Aufzug/Fahrstuhl
+    is_provisionsfrei: bool | None = None     # no buyer-side Makler fee — real example found a listing with a "keine Provision, courtagefrei" field where our default MAKLER_RATE would have overstated purchase costs by ~6.400€
 
     was_manually_entered: bool = False
 

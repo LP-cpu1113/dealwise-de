@@ -42,10 +42,18 @@ _COMP_RE = re.compile(r"([\d.,]+)\s*m²\s*·\s*([\d.,]+)\s*Zi\..*?([\d.,]+)\s*�
 # control (Mietpreisbremse) caps annual increases for sitting tenants, so a
 # long-standing contract can sit well below what the same unit would fetch
 # on the market today. Mixing the two would understate the real comp rent.
+#
+# WBS-restricted (Wohnberechtigungsschein) / geförderter Wohnungsbau listings
+# are excluded too: legally rent-capped social housing, not free-market rent
+# at all — mixing them in understates the comp rent for the same reason as
+# above, found via a real example while investigating why a small Neubau
+# unit's predicted rent looked low (14/4358 rows in training_data.csv turned
+# out to mention this, 2/177 of the Neubau-tagged subset).
 _EXCLUDE_KEYWORDS = (
     "möbliert", "moebliert", "wohnen auf zeit", "wg-zimmer",
     "untermiete", "zwischenmiete", "befristet",
     "vermietet", "bereits vermietet",
+    "wbs", "wohnberechtigungsschein", "sozialwohnung", "gefördert", "förderung",
 )
 
 # Old (pre-war) vs. new construction rent very differently. Rental listing

@@ -45,6 +45,17 @@ def test_estimate_purchase_costs_unknown_bundesland_uses_default():
     assert known_default.grunderwerbsteuer == explicit_default.grunderwerbsteuer == pytest.approx(100000 * 0.055)
 
 
+def test_estimate_purchase_costs_skips_makler_fee_when_provisionsfrei():
+    """Real example found: a listing stated "keine Provision, courtagefrei"
+    but the default MAKLER_RATE would have overstated its total purchase
+    cost by ~6.400€ on a 180.000€ purchase if this weren't respected."""
+    costs = estimate_purchase_costs(180000.0, "Berlin", is_provisionsfrei=True)
+    assert costs.makler_costs == 0.0
+
+    normal_costs = estimate_purchase_costs(180000.0, "Berlin", is_provisionsfrei=False)
+    assert normal_costs.makler_costs == pytest.approx(180000 * 0.0357)
+
+
 def test_classify_affordability_boundaries():
     """Borderline is a BORDERLINE_OVERAGE_FRACTION (10%) cushion above
     max_safe_price, not a separately-input aggressive limit."""
