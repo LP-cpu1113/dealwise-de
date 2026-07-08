@@ -1,7 +1,8 @@
-"""Deal Suggestions — real, currently-listed properties (immobilien.de,
-not Kleinanzeigen — see scraping/sale_listings.py) within your Step 1
-budget, run through the SAME check_object()/analyze_deal() pipeline as
-Step 2/3, ranked by real Investment Score — not just a shallow yield number.
+"""Deal Suggestions — real, currently-listed properties (immobilien.de and
+Quoka.de, not Kleinanzeigen — see scraping/sale_listings.py) within your
+Step 1 budget, run through the SAME check_object()/analyze_deal() pipeline
+as Step 2/3, ranked by real Investment Score — not just a shallow yield
+number.
 
 Live, on-demand only: nothing here is stored between runs, since a
 for-sale listing can be gone within days. Every click re-fetches what's
@@ -16,14 +17,14 @@ from core.deal_analysis import analyze_deal
 from core.object_check import check_object
 from scraping.sale_listings import find_similar_deals
 from utils.formatting import format_currency
-from utils.session_state import get_buying_power
+from utils.session_state import get_buying_power, set_object_check
 
 st.set_page_config(page_title="Deal Suggestions — DealWise", page_icon="🏠", layout="wide")
 st.title("Deal Suggestions")
 st.caption(
-    "Real, currently-listed properties on immobilien.de within your budget — each run through the "
-    "same full analysis as Step 2/3 (Investment Score, cash flow, tax), fetched live right now, not "
-    "from a stored dataset."
+    "Real, currently-listed properties on immobilien.de and Quoka.de within your budget — each run "
+    "through the same full analysis as Step 2/3 (Investment Score, cash flow, tax), fetched live "
+    "right now, not from a stored dataset."
 )
 
 buying_power = get_buying_power()
@@ -36,9 +37,13 @@ st.metric("Your budget (max safe purchase price)", format_currency(buying_power.
 city_slug = st.selectbox("City", options=["berlin"], help="Only Berlin is covered so far.")
 
 if st.button("Find real listings within budget", type="primary"):
-    with st.spinner("Searching immobilien.de for what's actually on the market right now..."):
+    with st.spinner("Searching immobilien.de and Quoka.de for what's actually on the market right now..."):
         suggestions = find_similar_deals(budget=buying_power.max_safe_price, city_slug=city_slug, max_results=5)
+    st.session_state["_deal_suggestions_results"] = suggestions
 
+suggestions = st.session_state.get("_deal_suggestions_results")
+
+if suggestions is not None:
     if not suggestions:
         st.info("No listings currently within budget were found in this live search. Try again later — inventory changes daily.")
     else:
@@ -49,13 +54,13 @@ if st.button("Find real listings within budget", type="primary"):
                 deal_analysis = analyze_deal(
                     s.listing, object_check, buying_power, monthly_rent=s.predicted_rent_monthly
                 )
-                analyzed.append((s, deal_analysis))
+                analyzed.append((s, object_check, deal_analysis))
             except ValueError:
-                analyzed.append((s, None))
+                analyzed.append((s, None, None))
 
-        analyzed.sort(key=lambda pair: -(pair[1].investment_score.total_score if pair[1] else -1))
+        analyzed.sort(key=lambda t: -(t[2].investment_score.total_score if t[2] else -1))
 
-        for s, deal_analysis in analyzed:
+        for s, object_check, deal_analysis in analyzed:
             c = s.candidate
             with st.container(border=True):
                 st.subheader(c.title)
@@ -74,7 +79,13 @@ if st.button("Find real listings within budget", type="primary"):
                 else:
                     st.caption("Full analysis unavailable for this listing (missing purchase price).")
 
-                st.link_button("View listing on immobilien.de", "https://www.immobilien.de" + c.href)
+                link_col, load_col = st.columns(2)
+                with link_col:
+                    st.link_button(f"View listing on {c.source}", c.href)
+                with load_col:
+                    if object_check is not None and st.button("Load into Deal Analysis", key=f"load_{c.href}"):
+                        set_object_check(object_check)
+                        st.switch_page("pages/6_Deal_Analysis.py")
 
 st.caption(
     "Sorted by Investment Score (same 0-100 scale as Step 3) — gross yield alone doesn't account for "

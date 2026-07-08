@@ -15,6 +15,8 @@ def test_parse_sale_card_extracts_price_area_rooms_and_real_title():
     )
     candidate = _parse_sale_card("/wohnen/9704820", text)
     assert candidate is not None
+    assert candidate.href == "https://www.immobilien.de/wohnen/9704820"
+    assert candidate.source == "immobilien.de"
     assert candidate.price == 360000.0
     assert candidate.area_sqm == 55.0
     assert candidate.rooms == 2.0
@@ -43,22 +45,24 @@ def test_parse_sale_card_returns_none_without_price_or_area():
 def test_find_similar_deals_filters_out_over_budget_and_ranks_by_yield(monkeypatch):
     candidates = [
         SaleCandidate(
-            href="/wohnen/1", title="Cheap high-yield", price=150000, area_sqm=50,
-            rooms=2, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            href="https://www.immobilien.de/wohnen/1", source="immobilien.de", title="Cheap high-yield",
+            price=150000, area_sqm=50, rooms=2, plz="10115", has_balcony=None, has_fitted_kitchen=None,
         ),
         SaleCandidate(
-            href="/wohnen/2", title="Over budget", price=999000, area_sqm=200,
-            rooms=5, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            href="https://www.immobilien.de/wohnen/2", source="immobilien.de", title="Over budget",
+            price=999000, area_sqm=200, rooms=5, plz="10115", has_balcony=None, has_fitted_kitchen=None,
         ),
         SaleCandidate(
-            href="/wohnen/3", title="Affordable, lower yield", price=380000, area_sqm=90,
-            rooms=3, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            href="https://www.quoka.de/anzeigen/x.html", source="quoka.de", title="Affordable, lower yield",
+            price=380000, area_sqm=90, rooms=3, plz="10115", has_balcony=None, has_fitted_kitchen=None,
         ),
     ]
     monkeypatch.setattr("scraping.sale_listings.fetch_sale_candidates", lambda city_slug: candidates)
 
     suggestions = find_similar_deals(budget=400000, city_slug="berlin", max_results=5)
 
-    assert {s.candidate.href for s in suggestions} == {"/wohnen/1", "/wohnen/3"}
+    assert {s.candidate.href for s in suggestions} == {
+        "https://www.immobilien.de/wohnen/1", "https://www.quoka.de/anzeigen/x.html",
+    }
     assert all(s.candidate.price <= 400000 for s in suggestions)
     assert suggestions[0].gross_yield >= suggestions[-1].gross_yield

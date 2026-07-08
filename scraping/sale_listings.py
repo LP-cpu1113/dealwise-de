@@ -1,27 +1,37 @@
 """Live search for real, currently-listed FOR-SALE properties on
-immobilien.de — the deal-suggestions feature's data source.
+immobilien.de and Quoka.de — the deal-suggestions feature's data source.
 
 Deliberately NOT Kleinanzeigen: this session's rent-comp collection
 already leans on Kleinanzeigen and showed soft rate-limiting under
-repeated sequential requests, so a second, independent live-query
-feature is kept on a different site (see
-research/immobilien_de_scraping_findings.md — AGB-checked, no
-crawler/bot prohibition found).
+repeated sequential requests, so this live-query feature is kept on two
+other sites (see research/german_real_estate_platforms_scraping.md —
+both AGB-checked, no crawler/bot prohibition found).
 
 Deliberately NOT a stored dataset (unlike phase2/rent_model/data/
 training_data.csv): a for-sale listing can be sold within days, so
 every call here is a fresh, real-time fetch of what's actually on the
-market right now — nothing is cached between calls. One call is ~1
-request (the search results page already carries price/area/rooms per
-card — no per-listing detail-page visits needed, unlike the CLIP photo
-pilot's per-listing requests).
+market right now — nothing is cached between calls.
 
-Cards are parsed directly (not detail pages) — sidesteps the known
-Wohnfläche-extraction bug documented in
+immobilien.de: cards on the citywide search page already carry
+price/area/rooms — one request gets every candidate, no per-listing
+detail-page visits. Cards are parsed directly (not detail pages) —
+sidesteps the known Wohnfläche-extraction bug documented in
 research/immobilien_de_scraping_findings.md, which was specific to a
 duplicate "Fläche"-labeled element on the full detail page; a card's
 inner_text() is a small, self-contained block with only one Fläche
 value.
+
+Quoka.de: unlike immobilien.de, its search-result cards don't reliably
+carry a parseable price/area line (format varies card to card), and the
+category mixes real offers with Gesuch ("looking to buy") ads — same
+data-quality issue found for its rental category
+(research/quoka_scraping_findings.md). So candidates are collected in
+two passes: the category page for hrefs + a title-keyword Gesuch filter
+(cheap, no extra requests), then one detail-page visit per surviving
+candidate, reusing scraping.get_listing() (the same pipeline Object
+Check uses) rather than duplicating parsing logic. Quoka's real yield
+for this category is small (~4 listings for all of Berlin at last
+check), so this stays a handful of extra requests, not a bulk crawl.
 """
 
 from __future__ import annotations
@@ -33,19 +43,29 @@ from playwright.sync_api import sync_playwright
 
 from core.models import ListingData
 from phase2.rent_model.model import TrainedRentModel, predict_rent_per_sqm, train
+from scraping import get_listing
 from scraping.parser import _BALCONY_KEYWORDS, _KITCHEN_KEYWORDS, _mentions_any
+from scraping.rent_comps import extract_plz
 
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
-_SEARCH_URL = "https://www.immobilien.de/kaufen/wohnung/{city_slug}/"
+_IMMOBILIEN_DE_SEARCH_URL = "https://www.immobilien.de/kaufen/wohnung/{city_slug}/"
 _PRICE_RE = re.compile(r"([\d.,]+)\s*€\s*\n\s*Kaufpreis")
 _AREA_RE = re.compile(r"Fläche\s*\n\s*([\d.,]+)\s*m²")
 _ROOMS_RE = re.compile(r"Zimmer\s*\n\s*([\d.,]+)")
 _PLZ_CITY_RE = re.compile(r"(\d{5})\s+([A-Za-zÄÖÜäöüß\-\s]+?)\s*\n\s*Fläche")
 
+# Only Berlin's Quoka "eigentumswohnungen" category URL has been confirmed —
+# see research/quoka_scraping_findings.md for the general URL pattern found.
+_QUOKA_SEARCH_URLS = {
+    "berlin": "https://www.quoka.de/anzeigen/immobilienmarkt/immobilien/immobilien-eigentumswohnungen/berlin/berlin/",
+}
+_GESUCH_KEYWORDS = ("suche ", "suchen ", "gesucht", "gesuch ")
+
 
 @dataclass
 class SaleCandidate:
-    href: str
+    href: str  # full, absolute URL — sources differ, so this is never relative
+    source: str  # "immobilien.de" | "quoka.de"
     title: str
     price: float
     area_sqm: float
@@ -86,7 +106,8 @@ def _parse_sale_card(href: str, text: str) -> SaleCandidate | None:
     title_line = next((line.strip() for line in reversed(lines_before_price) if line.strip()), "")
 
     return SaleCandidate(
-        href=href,
+        href="https://www.immobilien.de" + href,
+        source="immobilien.de",
         title=title_line,
         price=price,
         area_sqm=area,
@@ -97,10 +118,10 @@ def _parse_sale_card(href: str, text: str) -> SaleCandidate | None:
     )
 
 
-def fetch_sale_candidates(city_slug: str = "berlin") -> list[SaleCandidate]:
+def _fetch_immobilien_de_candidates(city_slug: str) -> list[SaleCandidate]:
     """One live request to immobilien.de's citywide 'kaufen' search — no
     per-listing detail-page visits, no caching between calls."""
-    url = _SEARCH_URL.format(city_slug=city_slug)
+    url = _IMMOBILIEN_DE_SEARCH_URL.format(city_slug=city_slug)
     candidates: list[SaleCandidate] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -125,6 +146,67 @@ def fetch_sale_candidates(city_slug: str = "berlin") -> list[SaleCandidate]:
     return candidates
 
 
+def _fetch_quoka_candidates(city_slug: str) -> list[SaleCandidate]:
+    """Quoka's category page for hrefs + a cheap title filter, then one
+    detail-page visit per surviving candidate (see module docstring for why
+    — card-level price/area isn't reliably parseable here, unlike
+    immobilien.de). Small, bounded request count: this category's real
+    inventory for a city is typically single digits."""
+    search_url = _QUOKA_SEARCH_URLS.get(city_slug)
+    if search_url is None:
+        return []
+
+    hrefs: list[str] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(user_agent=_USER_AGENT)
+        page.goto(search_url, wait_until="domcontentloaded", timeout=20_000)
+        page.wait_for_timeout(1200)
+        consent = page.locator("#didomi-notice-agree-button").first
+        if consent.count():
+            consent.click()
+            page.wait_for_timeout(500)
+
+        seen: set[str] = set()
+        for card in page.locator("div.article-item").all():
+            link = card.locator('a[href*="/anzeige/"]').first
+            href = link.get_attribute("href") if link.count() else None
+            if not href or href in seen:
+                continue
+            if any(kw in card.inner_text().lower() for kw in _GESUCH_KEYWORDS):
+                continue
+            seen.add(href)
+            hrefs.append(href)
+        browser.close()
+
+    candidates = []
+    for href in hrefs:
+        try:
+            listing = get_listing(href)
+        except Exception:
+            continue
+        if listing.purchase_price is None or listing.living_area_sqm is None:
+            continue
+        candidates.append(SaleCandidate(
+            href=href,
+            source="quoka.de",
+            title=listing.location or href,
+            price=listing.purchase_price,
+            area_sqm=listing.living_area_sqm,
+            rooms=listing.rooms,
+            plz=extract_plz(listing.location),
+            has_balcony=listing.has_balcony,
+            has_fitted_kitchen=listing.has_fitted_kitchen,
+        ))
+    return candidates
+
+
+def fetch_sale_candidates(city_slug: str = "berlin") -> list[SaleCandidate]:
+    """Combined live search across both AGB-legal sale-listing sources —
+    see module docstring for why each is fetched differently."""
+    return _fetch_immobilien_de_candidates(city_slug) + _fetch_quoka_candidates(city_slug)
+
+
 def find_similar_deals(
     budget: float,
     city_slug: str = "berlin",
@@ -146,8 +228,8 @@ def find_similar_deals(
     suggestions = []
     for candidate in affordable:
         listing = ListingData(
-            source_url="https://www.immobilien.de" + candidate.href,
-            source_site="immobilien.de",
+            source_url=candidate.href,
+            source_site=candidate.source,
             purchase_price=candidate.price,
             living_area_sqm=candidate.area_sqm,
             rooms=candidate.rooms,
