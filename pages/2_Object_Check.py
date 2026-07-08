@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from config.settings import GRUNDERWERBSTEUER_RATES
+from config.settings import GRUNDERWERBSTEUER_RATES, MAKLER_RATE
 from core.models import ListingData
 from core.object_check import check_object
 from core.plz_bundesland import bundesland_from_plz
@@ -199,6 +199,14 @@ if listing is not None:
             f"Grundbuch {format_currency(result.purchase_costs.grundbuch_costs)} · "
             f"Makler {format_currency(result.purchase_costs.makler_costs)}"
         )
+        if listing.is_provisionsfrei:
+            st.warning(
+                "**Makler fee assumed to be €0** because this listing's own text says "
+                "\"provisionsfrei\"/\"keine Provision\" — that's the seller/agent's own unverified "
+                "claim, not a confirmed fact. If it turns out not to be accurate, add back "
+                f"~{format_currency(listing.purchase_price * MAKLER_RATE if listing.purchase_price else 0)} "
+                "(the standard Makler rate) to your real budget."
+            )
         st.warning(
             "Even with 100% bank financing of the purchase price (Vollfinanzierung), this amount is "
             "**not** covered by the loan — German banks lend against the property, not these fees. "

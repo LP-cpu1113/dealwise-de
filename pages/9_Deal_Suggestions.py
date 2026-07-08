@@ -73,6 +73,13 @@ if suggestions is not None:
                         "rent. Predicted rent/yield above assume a *market-rate* tenant, not this "
                         "listing's real, likely lower, existing rent."
                     )
+                if c.is_provisionsfrei:
+                    st.warning(
+                        "**Makler fee assumed to be €0** — based on this listing's own "
+                        "\"provisionsfrei\"/\"keine Provision\" claim, not a confirmed fact. Purchase "
+                        "costs and Investment Score above could be understated if that turns out to "
+                        "be inaccurate."
+                    )
                 cols = st.columns(4)
                 cols[0].metric("Price", format_currency(c.price))
                 cols[1].metric("Area", f"{c.area_sqm:.0f} m²")
