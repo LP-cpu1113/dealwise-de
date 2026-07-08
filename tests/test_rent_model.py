@@ -43,7 +43,11 @@ def test_predict_rent_per_sqm_returns_a_positive_rate():
 def test_predict_rent_per_sqm_uses_the_better_performing_model():
     listing = ListingData(source_url="t", source_site="manual", purchase_price=300000, living_area_sqm=70.0)
     fit = train()
-    expected_model = fit.forest_model if fit.forest_eval.r2 > fit.linear_eval.r2 else fit.linear_model
+    expected_model = {
+        "Linear Regression": fit.linear_model,
+        "Random Forest": fit.forest_model,
+        "Voting (Forest + XGBoost)": fit.voting_model,
+    }[fit.best_eval.model_name]
     predicted = predict_rent_per_sqm(listing, trained=fit)
     import pandas as pd
     features = pd.DataFrame([{

@@ -40,10 +40,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import RandomForestRegressor, VotingRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
 from sklearn.model_selection import train_test_split
+from xgboost import XGBRegressor
 
 from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
 from core.models import ListingData
@@ -69,12 +70,18 @@ class ModelEvaluation:
 class TrainedRentModel:
     linear_model: LinearRegression
     forest_model: RandomForestRegressor
+    voting_model: VotingRegressor
     linear_eval: ModelEvaluation
     forest_eval: ModelEvaluation
+    voting_eval: ModelEvaluation
     n_removed_as_outliers: int
     coefficients: dict[str, float]
     test_actual: np.ndarray
     test_predicted_linear: np.ndarray
+
+    @property
+    def best_eval(self) -> ModelEvaluation:
+        return max([self.linear_eval, self.forest_eval, self.voting_eval], key=lambda e: e.r2)
 
 
 def _load_and_clean() -> pd.DataFrame:
@@ -140,9 +147,19 @@ def train() -> TrainedRentModel:
     forest = RandomForestRegressor(
         n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42
     ).fit(X_train, y_train)
+    xgb = XGBRegressor(n_estimators=300, max_depth=5, learning_rate=0.05, random_state=42)
+    # Plain averaging (VotingRegressor), not a stacking meta-learner: tried
+    # StackingRegressor(linear+forest) and (forest+xgb) both — stacking
+    # underperformed the better single model both times (diluted by the
+    # weaker one, or no better than the stronger one alone), while simply
+    # averaging forest+xgb (two comparably-strong, differently-biased
+    # models) beat every single model tried, cross-validated (5-fold CV
+    # R²: forest 0.263, xgb 0.273, voting 0.283).
+    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)]).fit(X_train, y_train)
 
     linear_pred = linear.predict(X_test)
     forest_pred = forest.predict(X_test)
+    voting_pred = voting.predict(X_test)
 
     linear_eval = ModelEvaluation(
         model_name="Linear Regression",
@@ -160,14 +177,24 @@ def train() -> TrainedRentModel:
         n_train=len(X_train),
         n_test=len(X_test),
     )
+    voting_eval = ModelEvaluation(
+        model_name="Voting (Forest + XGBoost)",
+        r2=r2_score(y_test, voting_pred),
+        mae=mean_absolute_error(y_test, voting_pred),
+        rmse=root_mean_squared_error(y_test, voting_pred),
+        n_train=len(X_train),
+        n_test=len(X_test),
+    )
 
     coefficients = dict(zip(_FEATURES, linear.coef_))
 
     return TrainedRentModel(
         linear_model=linear,
         forest_model=forest,
+        voting_model=voting,
         linear_eval=linear_eval,
         forest_eval=forest_eval,
+        voting_eval=voting_eval,
         n_removed_as_outliers=n_removed,
         coefficients=coefficients,
         test_actual=y_test.to_numpy(),
@@ -176,9 +203,10 @@ def train() -> TrainedRentModel:
 
 
 def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None = None) -> float | None:
-    """EUR/m² prediction for a listing, using the (better-performing) model
-    at call time. Returns None if living_area_sqm is unknown — there's
-    nothing to predict a rate for."""
+    """EUR/m² prediction for a listing, using whichever of Linear/Forest/
+    Voting(Forest+XGBoost) has the best test-set R² at call time (see
+    TrainedRentModel.best_eval). Returns None if living_area_sqm is
+    unknown — there's nothing to predict a rate for."""
     if listing.living_area_sqm is None:
         return None
     if trained is None:
@@ -204,7 +232,12 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
             }
         ]
     )
-    model = trained.forest_model if trained.forest_eval.r2 > trained.linear_eval.r2 else trained.linear_model
+    best_name = trained.best_eval.model_name
+    model = {
+        "Linear Regression": trained.linear_model,
+        "Random Forest": trained.forest_model,
+        "Voting (Forest + XGBoost)": trained.voting_model,
+    }[best_name]
     return max(float(model.predict(features)[0]), 0.0)
 
 

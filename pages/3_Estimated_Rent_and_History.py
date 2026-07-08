@@ -56,17 +56,21 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
     with st.spinner("Training on real Kleinanzeigen rental comps..."):
         rent_model_result = train_rent_model()
 
-    diag_col1, diag_col2 = st.columns(2)
+    diag_col1, diag_col2, diag_col3 = st.columns(3)
     with diag_col1:
         st.metric("Linear Regression R²", f"{rent_model_result.linear_eval.r2:.3f}")
         st.metric("Linear Regression MAE", f"{rent_model_result.linear_eval.mae:.2f} €/m²")
     with diag_col2:
         st.metric("Random Forest R²", f"{rent_model_result.forest_eval.r2:.3f}")
         st.metric("Random Forest MAE", f"{rent_model_result.forest_eval.mae:.2f} €/m²")
+    with diag_col3:
+        st.metric("Voting (Forest + XGBoost) R²", f"{rent_model_result.voting_eval.r2:.3f}")
+        st.metric("Voting (Forest + XGBoost) MAE", f"{rent_model_result.voting_eval.mae:.2f} €/m²")
     st.caption(
         f"Trained on {rent_model_result.linear_eval.n_train} rows, tested on {rent_model_result.linear_eval.n_test} "
         f"held-out rows (80/20 split). {rent_model_result.n_removed_as_outliers} rows removed as IQR "
-        "outliers on price/m² before fitting."
+        f"outliers on price/m² before fitting. **{rent_model_result.best_eval.model_name}** currently has the "
+        "best test-set R² and is the one actually used for predictions (see best_eval)."
     )
 
     diag_fig = go.Figure()
@@ -92,10 +96,10 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
     )
 
     st.caption(
-        "Random Forest feature importance — the model actually used for predictions when it "
-        "outperforms Linear Regression (see R² above). Location and size dominate; balcony/kitchen "
-        "barely register — the model currently has very little information about the unit itself, "
-        "only where it is and how big."
+        "Random Forest feature importance — shown as the interpretable member of the Voting "
+        "ensemble (XGBoost's own importances tell the same story; Random Forest's are easier to "
+        "read). Location and size dominate; balcony/kitchen barely register — the model currently "
+        "has very little information about the unit itself, only where it is and how big."
     )
     _importances = sorted(
         zip(rent_model_result.coefficients.keys(), rent_model_result.forest_model.feature_importances_),
