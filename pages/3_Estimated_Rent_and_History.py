@@ -91,6 +91,18 @@ with st.expander("Model diagnostics — how the underlying rent model was traine
         [{"Feature": name, "Coefficient": f"{coef:+.3f}"} for name, coef in rent_model_result.coefficients.items()]
     )
 
+    st.caption(
+        "Random Forest feature importance — the model actually used for predictions when it "
+        "outperforms Linear Regression (see R² above). Location and size dominate; balcony/kitchen "
+        "barely register — the model currently has very little information about the unit itself, "
+        "only where it is and how big."
+    )
+    _importances = sorted(
+        zip(rent_model_result.coefficients.keys(), rent_model_result.forest_model.feature_importances_),
+        key=lambda x: -x[1],
+    )
+    st.table([{"Feature": name, "Importance": f"{imp:.1%}"} for name, imp in _importances])
+
 if (listing.bundesland or "").strip().lower() != "berlin":
     st.info(
         "A sourced, multi-decade rent history currently only exists for Berlin (the Senate's own "
