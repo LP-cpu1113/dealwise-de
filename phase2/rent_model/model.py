@@ -100,6 +100,17 @@ def _load_and_clean() -> pd.DataFrame:
     # richer text than the search card provides.
     df["has_balcony"] = (df["has_balcony"] == True).astype(int)  # noqa: E712
     df["has_fitted_kitchen"] = (df["has_fitted_kitchen"] == True).astype(int)  # noqa: E712
+    # Sanity bounds on the RAW features themselves, not just the derived
+    # price_per_sqm below -- found real parsing garbage (area_sqm up to
+    # 12,345 m², rooms up to 1,234, one row with area_sqm == rooms == 1234,
+    # an unmistakable regex artifact) that the price_per_sqm-only IQR
+    # filter didn't catch, because an inflated area paired with a
+    # proportionally large price can still produce a normal-looking
+    # price_per_sqm, hiding the garbage in the features a model actually
+    # sees. Bounds are generously wide for real German residential units,
+    # not tuned to this dataset.
+    df = df[(df["area_sqm"] >= 10) & (df["area_sqm"] <= 500) & (df["rooms"].between(1, 10) | df["rooms"].isna())]
+
     df["price_per_sqm"] = df["price"] / df["area_sqm"]
 
     q1, q3 = df["price_per_sqm"].quantile([0.25, 0.75])
