@@ -70,3 +70,22 @@ def test_portfolio_persists_across_separate_reads():
     first_read = get_portfolio()
     second_read = get_portfolio()
     assert [e.label for e in first_read] == [e.label for e in second_read] == ["Property A"]
+
+
+def test_a_stale_row_from_an_old_schema_is_skipped_not_a_hard_crash():
+    """Real incident (2026-07-08): hausgeld_net_monthly was added to
+    DealAnalysisResult mid-session. Rows saved before that change no longer
+    match the model, and model_validate_json() raises — one old row must not
+    take down the whole Deal Comparison page for every other, valid row."""
+    from core.db import get_connection
+
+    add_to_portfolio(_entry("Valid entry"))
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO portfolio_entries (data) VALUES (?)", ('{"label": "old, incompatible row"}',))
+        conn.commit()
+    finally:
+        conn.close()
+
+    portfolio = get_portfolio()
+    assert [e.label for e in portfolio] == ["Valid entry"]

@@ -58,6 +58,7 @@ class SaleCandidate:
 @dataclass
 class DealSuggestion:
     candidate: SaleCandidate
+    listing: ListingData  # for check_object()/analyze_deal() — the same object the rent prediction used
     predicted_rent_monthly: float
     gross_yield: float  # predicted_rent_monthly * 12 / price
 
@@ -160,6 +161,7 @@ def find_similar_deals(
         predicted_rent_monthly = rent_per_sqm * candidate.area_sqm
         suggestions.append(DealSuggestion(
             candidate=candidate,
+            listing=listing,
             predicted_rent_monthly=predicted_rent_monthly,
             gross_yield=predicted_rent_monthly * 12 / candidate.price,
         ))
