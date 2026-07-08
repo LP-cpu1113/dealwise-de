@@ -64,6 +64,14 @@ if suggestions is not None:
             c = s.candidate
             with st.container(border=True):
                 st.subheader(c.title)
+                if c.is_tenant_occupied:
+                    st.warning(
+                        "**Sold with an existing tenant (vermietet).** German law (§566 BGB, "
+                        "\"Kauf bricht nicht Miete\") means you'd inherit their current lease at "
+                        "whatever rent they're already paying — often below today's market asking "
+                        "rent. Predicted rent/yield above assume a *market-rate* tenant, not this "
+                        "listing's real, likely lower, existing rent."
+                    )
                 cols = st.columns(4)
                 cols[0].metric("Price", format_currency(c.price))
                 cols[1].metric("Area", f"{c.area_sqm:.0f} m²")

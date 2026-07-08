@@ -1,4 +1,19 @@
-from scraping.sale_listings import SaleCandidate, _parse_sale_card, find_similar_deals
+from scraping.sale_listings import SaleCandidate, _is_tenant_occupied, _parse_sale_card, find_similar_deals
+
+
+def test_is_tenant_occupied_detects_vermietet_in_the_title():
+    """"Vermietet" is very often the very first word of the title itself
+    (e.g. "Vermietet! 1-Zimmer-Wohnung in Toplage am Savignyplatz") — real
+    example that surfaced this gap during manual testing."""
+    assert _is_tenant_occupied("Vermietet! 1-Zimmer-Wohnung in Toplage am Savignyplatz") is True
+
+
+def test_is_tenant_occupied_does_not_false_positive_on_unvermietet():
+    assert _is_tenant_occupied("Charmante Altbauwohnung, unvermietet, frei ab sofort") is False
+
+
+def test_is_tenant_occupied_none_when_not_mentioned():
+    assert _is_tenant_occupied("3-Zimmer-Wohnung mit Balkon in Charlottenburg") is None
 
 
 def test_parse_sale_card_extracts_price_area_rooms_and_real_title():
@@ -47,14 +62,17 @@ def test_find_similar_deals_filters_out_over_budget_and_ranks_by_yield(monkeypat
         SaleCandidate(
             href="https://www.immobilien.de/wohnen/1", source="immobilien.de", title="Cheap high-yield",
             price=150000, area_sqm=50, rooms=2, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            is_tenant_occupied=None,
         ),
         SaleCandidate(
             href="https://www.immobilien.de/wohnen/2", source="immobilien.de", title="Over budget",
             price=999000, area_sqm=200, rooms=5, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            is_tenant_occupied=None,
         ),
         SaleCandidate(
             href="https://www.quoka.de/anzeigen/x.html", source="quoka.de", title="Affordable, lower yield",
             price=380000, area_sqm=90, rooms=3, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            is_tenant_occupied=None,
         ),
     ]
     monkeypatch.setattr("scraping.sale_listings.fetch_sale_candidates", lambda city_slug: candidates)

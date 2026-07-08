@@ -43,8 +43,8 @@ from playwright.sync_api import sync_playwright
 
 from core.models import ListingData
 from phase2.rent_model.model import TrainedRentModel, predict_rent_per_sqm, train
-from scraping import get_listing
-from scraping.parser import _BALCONY_KEYWORDS, _KITCHEN_KEYWORDS, _mentions_any
+from scraping.parser import _BALCONY_KEYWORDS, _KITCHEN_KEYWORDS, _mentions_any, to_listing_data
+from scraping.playwright_scraper import _accept_cookies, _extract_quoka
 from scraping.rent_comps import extract_plz
 
 _USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
@@ -61,6 +61,25 @@ _QUOKA_SEARCH_URLS = {
 }
 _GESUCH_KEYWORDS = ("suche ", "suchen ", "gesucht", "gesuch ")
 
+# "Vermietet" (sold with a sitting tenant) matters a lot for yield: German law
+# (§566 BGB, "Kauf bricht nicht Miete") means a buyer inherits the existing
+# tenancy at whatever rent that tenant already has — often below current
+# market asking rent — not the market-rate figure the rent model predicts
+# for a fresh listing. "Unvermietet"/"nicht vermietet" contain the same
+# substring, so the negation check must run first.
+_TENANT_OCCUPIED_NEGATION = ("unvermietet", "nicht vermietet")
+
+
+def _is_tenant_occupied(text: str | None) -> bool | None:
+    if not text:
+        return None
+    low = text.lower()
+    if any(neg in low for neg in _TENANT_OCCUPIED_NEGATION):
+        return False
+    if "vermietet" in low:
+        return True
+    return None
+
 
 @dataclass
 class SaleCandidate:
@@ -73,6 +92,7 @@ class SaleCandidate:
     plz: str | None
     has_balcony: bool | None
     has_fitted_kitchen: bool | None
+    is_tenant_occupied: bool | None  # see _is_tenant_occupied — None means not mentioned either way
 
 
 @dataclass
@@ -115,6 +135,9 @@ def _parse_sale_card(href: str, text: str) -> SaleCandidate | None:
         plz=plz_m.group(1) if plz_m else None,
         has_balcony=_mentions_any(text, _BALCONY_KEYWORDS),
         has_fitted_kitchen=_mentions_any(text, _KITCHEN_KEYWORDS),
+        # The whole card text, title included — "Vermietet!" is very often
+        # the very first word of the title itself, not buried in prose.
+        is_tenant_occupied=_is_tenant_occupied(text),
     )
 
 
@@ -151,23 +174,25 @@ def _fetch_quoka_candidates(city_slug: str) -> list[SaleCandidate]:
     detail-page visit per surviving candidate (see module docstring for why
     — card-level price/area isn't reliably parseable here, unlike
     immobilien.de). Small, bounded request count: this category's real
-    inventory for a city is typically single digits."""
+    inventory for a city is typically single digits.
+
+    Uses _extract_quoka() directly (not the higher-level get_listing()) so
+    the raw title/description text is available for _is_tenant_occupied —
+    get_listing()'s ListingData return doesn't carry those through."""
     search_url = _QUOKA_SEARCH_URLS.get(city_slug)
     if search_url is None:
         return []
 
-    hrefs: list[str] = []
+    candidates: list[SaleCandidate] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(user_agent=_USER_AGENT)
         page.goto(search_url, wait_until="domcontentloaded", timeout=20_000)
         page.wait_for_timeout(1200)
-        consent = page.locator("#didomi-notice-agree-button").first
-        if consent.count():
-            consent.click()
-            page.wait_for_timeout(500)
+        _accept_cookies(page, "quoka.de")
 
         seen: set[str] = set()
+        hrefs: list[str] = []
         for card in page.locator("div.article-item").all():
             link = card.locator('a[href*="/anzeige/"]').first
             href = link.get_attribute("href") if link.count() else None
@@ -177,27 +202,31 @@ def _fetch_quoka_candidates(city_slug: str) -> list[SaleCandidate]:
                 continue
             seen.add(href)
             hrefs.append(href)
-        browser.close()
 
-    candidates = []
-    for href in hrefs:
-        try:
-            listing = get_listing(href)
-        except Exception:
-            continue
-        if listing.purchase_price is None or listing.living_area_sqm is None:
-            continue
-        candidates.append(SaleCandidate(
-            href=href,
-            source="quoka.de",
-            title=listing.location or href,
-            price=listing.purchase_price,
-            area_sqm=listing.living_area_sqm,
-            rooms=listing.rooms,
-            plz=extract_plz(listing.location),
-            has_balcony=listing.has_balcony,
-            has_fitted_kitchen=listing.has_fitted_kitchen,
-        ))
+        for href in hrefs:
+            try:
+                page.goto(href, wait_until="domcontentloaded", timeout=20_000)
+                page.wait_for_timeout(800)
+                _accept_cookies(page, "quoka.de")
+                raw = _extract_quoka(page)
+            except Exception:
+                continue
+            listing = to_listing_data(raw, source_url=href, source_site="quoka.de")
+            if listing.purchase_price is None or listing.living_area_sqm is None:
+                continue
+            candidates.append(SaleCandidate(
+                href=href,
+                source="quoka.de",
+                title=raw["title"],
+                price=listing.purchase_price,
+                area_sqm=listing.living_area_sqm,
+                rooms=listing.rooms,
+                plz=extract_plz(listing.location),
+                has_balcony=listing.has_balcony,
+                has_fitted_kitchen=listing.has_fitted_kitchen,
+                is_tenant_occupied=_is_tenant_occupied(raw["title"] + " " + raw.get("description", "")),
+            ))
+        browser.close()
     return candidates
 
 
