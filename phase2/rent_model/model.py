@@ -78,6 +78,7 @@ class TrainedRentModel:
     coefficients: dict[str, float]
     test_actual: np.ndarray
     test_predicted_linear: np.ndarray
+    calibration_ratios: dict[str, float]  # see _compute_calibration_ratios
 
     @property
     def best_eval(self) -> ModelEvaluation:
@@ -139,6 +140,51 @@ def _load_and_clean() -> pd.DataFrame:
     return df[(df["price_per_sqm"] >= lower) & (df["price_per_sqm"] <= upper)].copy()
 
 
+_CALIBRATION_RATIO_BOUNDS = (0.7, 1.8)  # clip against a single noisy/thin region swinging wildly
+_MIN_ROWS_FOR_CALIBRATION = 50  # below this, a Bundesland's ratio isn't trusted (falls back to 1.0)
+
+
+def _compute_calibration_ratios(cleaned: pd.DataFrame, model, features: list[str]) -> dict[str, float]:
+    """Per-Bundesland correction factor: real_benchmark / model's own average
+    predicted price_per_sqm across its training rows for that Bundesland.
+
+    Why: the whole training set is scraped only from platforms DealWise is
+    legally allowed to use (Kleinanzeigen, immobilien.de, Quoka.de) — none of
+    which is Germany's dominant rental platform (ImmoScout24/Immowelt, both
+    AGB-blocked, see config.settings.MANUAL_ONLY_SOURCES). Real example that
+    surfaced this: a small, 2017-built Berlin listing's model-predicted rent
+    looked implausibly low compared to real, live ImmoScout24 asking prices
+    the user checked manually. Checked empirically across regions (2026-07-09):
+    Berlin/Hamburg (Germany's most competitive rental markets, where the
+    platform gap plausibly matters most) needed a ~1.3-1.4x correction to
+    match AVG_RENT_PER_SQM_BY_BUNDESLAND; Bayern/NRW needed none (ratio <1,
+    i.e. the raw model already met or exceeded the benchmark there) — the
+    bias isn't uniform, so this is computed per-Bundesland, not as one global
+    multiplier. Bounded and gated on a minimum sample size so a thin/noisy
+    region can't produce a wild correction.
+    """
+    # One batch predict for the whole cleaned set, not one call per
+    # Bundesland — the naive per-region loop measured ~200s for the full
+    # test suite (was ~17s before calibration), since train() runs many
+    # times across tests and each Random Forest/XGBoost .predict() call has
+    # real fixed overhead beyond the per-row cost.
+    all_preds = pd.Series(model.predict(cleaned[features]), index=cleaned.index)
+    ratios = {}
+    for bundesland, real_benchmark in AVG_RENT_PER_SQM_BY_BUNDESLAND.items():
+        if bundesland == "default":
+            continue
+        mask = cleaned["bundesland"] == bundesland
+        if mask.sum() < _MIN_ROWS_FOR_CALIBRATION:
+            continue
+        model_avg = float(all_preds[mask].mean())
+        if model_avg <= 0:
+            continue
+        ratio = real_benchmark / model_avg
+        lo, hi = _CALIBRATION_RATIO_BOUNDS
+        ratios[bundesland] = max(lo, min(hi, ratio))
+    return ratios
+
+
 def train() -> TrainedRentModel:
     raw = pd.read_csv(_DATA_PATH)
     cleaned = _load_and_clean()
@@ -158,9 +204,9 @@ def train() -> TrainedRentModel:
     # explore together) matter more here than raw depth once duplicates
     # are removed from the training data (see _load_and_clean).
     forest = RandomForestRegressor(
-        n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42
+        n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42, n_jobs=-1
     ).fit(X_train, y_train)
-    xgb = XGBRegressor(n_estimators=300, max_depth=5, learning_rate=0.05, random_state=42)
+    xgb = XGBRegressor(n_estimators=300, max_depth=5, learning_rate=0.05, random_state=42, n_jobs=-1)
     # Plain averaging (VotingRegressor), not a stacking meta-learner: tried
     # StackingRegressor(linear+forest) and (forest+xgb) both — stacking
     # underperformed the better single model both times (diluted by the
@@ -168,7 +214,7 @@ def train() -> TrainedRentModel:
     # averaging forest+xgb (two comparably-strong, differently-biased
     # models) beat every single model tried, cross-validated (5-fold CV
     # R²: forest 0.263, xgb 0.273, voting 0.283).
-    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)]).fit(X_train, y_train)
+    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)], n_jobs=2).fit(X_train, y_train)
 
     linear_pred = linear.predict(X_test)
     forest_pred = forest.predict(X_test)
@@ -201,6 +247,12 @@ def train() -> TrainedRentModel:
 
     coefficients = dict(zip(_FEATURES, linear.coef_))
 
+    best_model = max(
+        [(linear_eval, linear), (forest_eval, forest), (voting_eval, voting)],
+        key=lambda pair: pair[0].r2,
+    )[1]
+    calibration_ratios = _compute_calibration_ratios(cleaned, best_model, _FEATURES)
+
     return TrainedRentModel(
         linear_model=linear,
         forest_model=forest,
@@ -212,6 +264,7 @@ def train() -> TrainedRentModel:
         coefficients=coefficients,
         test_actual=y_test.to_numpy(),
         test_predicted_linear=linear_pred,
+        calibration_ratios=calibration_ratios,
     )
 
 
@@ -251,7 +304,15 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
         "Random Forest": trained.forest_model,
         "Voting (Forest + XGBoost)": trained.voting_model,
     }[best_name]
-    return max(float(model.predict(features)[0]), 0.0)
+    raw_prediction = float(model.predict(features)[0])
+    # See _compute_calibration_ratios: the training data only comes from
+    # platforms DealWise can legally scrape, none of which is Germany's
+    # dominant rental platform — this corrects the model's own systematic
+    # gap against a real, independent benchmark, per-Bundesland (the gap
+    # isn't uniform). 1.0 (no correction) when the listing's Bundesland
+    # isn't known or didn't have enough training rows to calibrate.
+    calibration = trained.calibration_ratios.get(listing.bundesland or "", 1.0)
+    return max(raw_prediction * calibration, 0.0)
 
 
 def _era_from_year(year_built: int | None) -> str | None:
