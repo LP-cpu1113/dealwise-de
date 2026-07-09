@@ -46,7 +46,7 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sklearn.model_selection import train_test_split
 from xgboost import XGBRegressor
 
-from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND
+from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND, BERLIN_NEUBAU_RENT_PER_SQM
 from core.models import ListingData
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
@@ -78,7 +78,7 @@ class TrainedRentModel:
     coefficients: dict[str, float]
     test_actual: np.ndarray
     test_predicted_linear: np.ndarray
-    calibration_ratios: dict[str, float]  # see _compute_calibration_ratios
+    calibration_ratios: dict[tuple[str, str | None], float]  # (bundesland, era) -> ratio, see _compute_calibration_ratios
 
     @property
     def best_eval(self) -> ModelEvaluation:
@@ -141,47 +141,89 @@ def _load_and_clean() -> pd.DataFrame:
 
 
 _CALIBRATION_RATIO_BOUNDS = (0.7, 1.8)  # clip against a single noisy/thin region swinging wildly
-_MIN_ROWS_FOR_CALIBRATION = 50  # below this, a Bundesland's ratio isn't trusted (falls back to 1.0)
+_MIN_ROWS_FOR_CALIBRATION = 50  # below this, a Bundesland-level ratio isn't trusted (falls back to 1.0)
+_MIN_ROWS_FOR_ERA_CALIBRATION = 30  # a finer (Bundesland, era) cell needs its own, separate minimum
+
+# Known-thin (Bundesland, era) cells with a real, sourced external anchor
+# instead of either (a) a self-calibrated ratio from too few rows, or (b)
+# silently falling back to the coarser Bundesland-only ratio, which blends
+# in eras that may have a genuinely different bias (see model.py commit
+# history 2026-07-09: Berlin's own "neither Alt- nor Neubau" cell, n=230,
+# and Altbau, n=20, sit close to their own real training averages — the
+# gap vs. the external benchmark is NOT uniform across eras within a
+# Bundesland, so a thin era cell shouldn't just inherit the blended ratio).
+_ERA_BENCHMARK_OVERRIDES: dict[tuple[str, str], float] = {
+    ("Berlin", "neubau"): BERLIN_NEUBAU_RENT_PER_SQM,
+}
 
 
-def _compute_calibration_ratios(cleaned: pd.DataFrame, model, features: list[str]) -> dict[str, float]:
-    """Per-Bundesland correction factor: real_benchmark / model's own average
-    predicted price_per_sqm across its training rows for that Bundesland.
+def _compute_calibration_ratios(
+    cleaned: pd.DataFrame, model, features: list[str]
+) -> dict[tuple[str, str | None], float]:
+    """Correction factor keyed by (Bundesland, era) — era is "neubau",
+    "altbau", or None (neither) — real_benchmark / model's own average
+    predicted price_per_sqm across its own training rows for that cell.
+    Falls back from finest to coarsest as data allows:
+      1. A sourced external benchmark for known-thin cells (_ERA_BENCHMARK_OVERRIDES).
+      2. A self-calibrated (Bundesland, era) ratio, if that cell has >= _MIN_ROWS_FOR_ERA_CALIBRATION rows.
+      3. A self-calibrated Bundesland-only ratio (all eras pooled), if that has >= _MIN_ROWS_FOR_CALIBRATION rows.
+      (No entry at all means predict_rent_per_sqm applies no correction, i.e. ratio 1.0.)
 
-    Why: the whole training set is scraped only from platforms DealWise is
-    legally allowed to use (Kleinanzeigen, immobilien.de, Quoka.de) — none of
-    which is Germany's dominant rental platform (ImmoScout24/Immowelt, both
-    AGB-blocked, see config.settings.MANUAL_ONLY_SOURCES). Real example that
-    surfaced this: a small, 2017-built Berlin listing's model-predicted rent
-    looked implausibly low compared to real, live ImmoScout24 asking prices
-    the user checked manually. Checked empirically across regions (2026-07-09):
-    Berlin/Hamburg (Germany's most competitive rental markets, where the
-    platform gap plausibly matters most) needed a ~1.3-1.4x correction to
-    match AVG_RENT_PER_SQM_BY_BUNDESLAND; Bayern/NRW needed none (ratio <1,
-    i.e. the raw model already met or exceeded the benchmark there) — the
-    bias isn't uniform, so this is computed per-Bundesland, not as one global
-    multiplier. Bounded and gated on a minimum sample size so a thin/noisy
-    region can't produce a wild correction.
+    Why calibration exists at all: the whole training set is scraped only
+    from platforms DealWise is legally allowed to use (Kleinanzeigen,
+    immobilien.de, Quoka.de) — none of which is Germany's dominant rental
+    platform (ImmoScout24/Immowelt, both AGB-blocked, see
+    config.settings.MANUAL_ONLY_SOURCES). Real example that surfaced this: a
+    small, 2017-built Berlin listing's model-predicted rent looked
+    implausibly low compared to real, live ImmoScout24 asking prices the
+    user checked manually. The bias also isn't uniform across Bundesländer
+    (Berlin/Hamburg needed a real ~1.3-1.4x correction; Bayern/NRW needed
+    none) — hence per-Bundesland, and now per-era within it, rather than one
+    global multiplier. Bounded and gated on minimum sample sizes so a
+    thin/noisy cell can't produce a wild correction.
     """
-    # One batch predict for the whole cleaned set, not one call per
-    # Bundesland — the naive per-region loop measured ~200s for the full
-    # test suite (was ~17s before calibration), since train() runs many
-    # times across tests and each Random Forest/XGBoost .predict() call has
-    # real fixed overhead beyond the per-row cost.
+    # One batch predict for the whole cleaned set, not one call per cell —
+    # the naive per-region loop measured ~200s for the full test suite (was
+    # ~17s before calibration), since train() runs many times across tests
+    # and each Random Forest/XGBoost .predict() call has real fixed
+    # overhead beyond the per-row cost.
     all_preds = pd.Series(model.predict(cleaned[features]), index=cleaned.index)
-    ratios = {}
+    lo, hi = _CALIBRATION_RATIO_BOUNDS
+
+    def _ratio_for(mask: pd.Series, real_benchmark: float, min_rows: int) -> float | None:
+        if mask.sum() < min_rows:
+            return None
+        model_avg = float(all_preds[mask].mean())
+        if model_avg <= 0:
+            return None
+        return max(lo, min(hi, real_benchmark / model_avg))
+
+    ratios: dict[tuple[str, str | None], float] = {}
     for bundesland, real_benchmark in AVG_RENT_PER_SQM_BY_BUNDESLAND.items():
         if bundesland == "default":
             continue
-        mask = cleaned["bundesland"] == bundesland
-        if mask.sum() < _MIN_ROWS_FOR_CALIBRATION:
-            continue
-        model_avg = float(all_preds[mask].mean())
-        if model_avg <= 0:
-            continue
-        ratio = real_benchmark / model_avg
-        lo, hi = _CALIBRATION_RATIO_BOUNDS
-        ratios[bundesland] = max(lo, min(hi, ratio))
+        bl_mask = cleaned["bundesland"] == bundesland
+
+        bundesland_ratio = _ratio_for(bl_mask, real_benchmark, _MIN_ROWS_FOR_CALIBRATION)
+        if bundesland_ratio is not None:
+            ratios[(bundesland, None)] = bundesland_ratio
+
+        for era, era_col in [("neubau", "is_neubau"), ("altbau", "is_altbau")]:
+            era_mask = bl_mask & (cleaned[era_col] == 1)
+            override_benchmark = _ERA_BENCHMARK_OVERRIDES.get((bundesland, era))
+            # An override still needs at least one row to compute the
+            # model's own average for that cell (the ratio's denominator) —
+            # but doesn't need _MIN_ROWS_FOR_ERA_CALIBRATION, since the
+            # numerator is a real sourced figure, not self-calibrated from
+            # this same thin sample.
+            era_ratio = _ratio_for(
+                era_mask,
+                override_benchmark if override_benchmark is not None else real_benchmark,
+                1 if override_benchmark is not None else _MIN_ROWS_FOR_ERA_CALIBRATION,
+            )
+            if era_ratio is not None:
+                ratios[(bundesland, era)] = era_ratio
+
     return ratios
 
 
@@ -308,10 +350,14 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
     # See _compute_calibration_ratios: the training data only comes from
     # platforms DealWise can legally scrape, none of which is Germany's
     # dominant rental platform — this corrects the model's own systematic
-    # gap against a real, independent benchmark, per-Bundesland (the gap
-    # isn't uniform). 1.0 (no correction) when the listing's Bundesland
-    # isn't known or didn't have enough training rows to calibrate.
-    calibration = trained.calibration_ratios.get(listing.bundesland or "", 1.0)
+    # gap against a real, independent benchmark. Tries the finest cell
+    # first (this Bundesland + this era), falls back to the Bundesland
+    # overall (all eras pooled), then 1.0 (no correction) if neither cell
+    # had enough training rows to trust.
+    bundesland = listing.bundesland or ""
+    calibration = trained.calibration_ratios.get(
+        (bundesland, era), trained.calibration_ratios.get((bundesland, None), 1.0)
+    )
     return max(raw_prediction * calibration, 0.0)
 
 

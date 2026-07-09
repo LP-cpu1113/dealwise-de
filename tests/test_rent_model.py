@@ -50,7 +50,11 @@ def test_train_produces_calibration_ratios_for_well_represented_bundeslaender():
     Per-Bundesland calibration corrects the model's own average prediction
     toward config.settings.AVG_RENT_PER_SQM_BY_BUNDESLAND."""
     result = train()
-    assert "Berlin" in result.calibration_ratios
+    assert ("Berlin", None) in result.calibration_ratios
+    # A well-represented era cell (the "neither Alt- nor Neubau" bucket,
+    # n=230 for Berlin) gets its own, separate ratio from the Bundesland-wide
+    # one — see _compute_calibration_ratios's fallback-from-finest logic.
+    assert ("Berlin", "neubau") in result.calibration_ratios
     # Bounded — see _CALIBRATION_RATIO_BOUNDS — so a thin/noisy region can't
     # swing the correction wildly in either direction.
     for ratio in result.calibration_ratios.values():
@@ -60,11 +64,12 @@ def test_train_produces_calibration_ratios_for_well_represented_bundeslaender():
 def test_predict_rent_per_sqm_applies_bundesland_calibration():
     """Berlin (per this session's real finding) needs a real correction —
     the calibrated prediction must be the raw model output times Berlin's
-    own ratio, not the raw output unmodified."""
+    own (Neubau-specific, since this listing is a 2017 build) ratio, not
+    the raw output unmodified."""
     import pandas as pd
 
     fit = train()
-    berlin_ratio = fit.calibration_ratios.get("Berlin")
+    berlin_ratio = fit.calibration_ratios.get(("Berlin", "neubau"))
     assert berlin_ratio is not None and berlin_ratio != 1.0
 
     listing = ListingData(

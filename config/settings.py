@@ -90,6 +90,18 @@ AVG_RENT_PER_SQM_BY_BUNDESLAND: dict[str, float] = {
 }
 ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also unknown
 
+# Berlin Neubau (newest completions) asking rent — IBB (Investitionsbank
+# Berlin, the state development bank)'s Wohnungsmarktbericht 2025, verbatim:
+# "für neue Gebäude (ab 2024) ermittelte die IBB einen leichten Rückgang -
+# von 20,50 Euro auf 19,97 Euro pro Quadratmeter". Used as a per-era
+# calibration anchor for phase2/rent_model/model.py's Berlin+Neubau cell,
+# which only has ~6 real training rows — too thin to trust a
+# self-calibrated ratio for (see _compute_calibration_ratios), so this
+# sourced, official figure is used instead of extrapolating from that
+# small sample. Real official Angebotsmiete (current asking rent), not a
+# Mietspiegel-style blend across existing tenancy ages.
+BERLIN_NEUBAU_RENT_PER_SQM = 19.97
+
 # ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────
 ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung (building only, not tenant Hausrat), €/m²/year — research/building_insurance_cost.md
 ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld
