@@ -74,6 +74,11 @@ def test_find_similar_deals_filters_out_over_budget_and_ranks_by_yield(monkeypat
             price=380000, area_sqm=90, rooms=3, plz="10115", has_balcony=None, has_fitted_kitchen=None,
             is_tenant_occupied=None, is_provisionsfrei=None,
         ),
+        SaleCandidate(
+            href="https://www.immobilien.de/wohnen/3", source="immobilien.de", title="Vermietet, cheap",
+            price=100000, area_sqm=40, rooms=1, plz="10115", has_balcony=None, has_fitted_kitchen=None,
+            is_tenant_occupied=True, is_provisionsfrei=None,
+        ),
     ]
     monkeypatch.setattr("scraping.sale_listings.fetch_sale_candidates", lambda city_slug: candidates)
 
@@ -83,4 +88,5 @@ def test_find_similar_deals_filters_out_over_budget_and_ranks_by_yield(monkeypat
         "https://www.immobilien.de/wohnen/1", "https://www.quoka.de/anzeigen/x.html",
     }
     assert all(s.candidate.price <= 400000 for s in suggestions)
+    assert all(not s.candidate.is_tenant_occupied for s in suggestions)
     assert suggestions[0].gross_yield >= suggestions[-1].gross_yield

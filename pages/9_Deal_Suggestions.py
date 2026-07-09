@@ -25,7 +25,9 @@ st.title("Deal Suggestions")
 st.caption(
     "Real, currently-listed properties on immobilien.de and Quoka.de within your budget — each run "
     "through the same full analysis as Step 2/3 (Investment Score, cash flow, tax), fetched live "
-    "right now, not from a stored dataset."
+    "right now, not from a stored dataset. Tenant-occupied (\"vermietet\") listings are excluded "
+    "entirely — the predicted rent/yield here assumes a market-rate new tenancy, which doesn't apply "
+    "once you'd be inheriting someone else's existing lease (§566 BGB)."
 )
 
 buying_power = get_buying_power()
@@ -65,14 +67,6 @@ if suggestions is not None:
             c = s.candidate
             with st.container(border=True):
                 st.subheader(c.title)
-                if c.is_tenant_occupied:
-                    st.warning(
-                        "**Sold with an existing tenant (vermietet).** German law (§566 BGB, "
-                        "\"Kauf bricht nicht Miete\") means you'd inherit their current lease at "
-                        "whatever rent they're already paying — often below today's market asking "
-                        "rent. Predicted rent/yield above assume a *market-rate* tenant, not this "
-                        "listing's real, likely lower, existing rent."
-                    )
                 if c.is_provisionsfrei:
                     st.warning(
                         "**Makler fee assumed to be €0** — based on this listing's own "

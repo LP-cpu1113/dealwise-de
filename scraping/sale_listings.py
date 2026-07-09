@@ -274,11 +274,20 @@ def find_similar_deals(
     budget (from Buying Power) is the primary filter, not a soft
     preference: candidates priced above it are dropped before ranking, so
     "best yield" never means "unaffordable, but great on paper."
+
+    Tenant-occupied ("vermietet") listings are dropped entirely, not just
+    flagged — the rent model predicts a market-rate, new-tenancy rent, but
+    §566 BGB means a buyer inherits the sitting tenant's real (often lower)
+    rent instead. There's nothing to meaningfully rank there without that
+    real figure, which isn't available from the listing.
     """
     if trained is None:
         trained = train()
 
-    affordable = [c for c in fetch_sale_candidates(city_slug) if c.price <= budget]
+    affordable = [
+        c for c in fetch_sale_candidates(city_slug)
+        if c.price <= budget and not c.is_tenant_occupied
+    ]
 
     suggestions = []
     for candidate in affordable:
