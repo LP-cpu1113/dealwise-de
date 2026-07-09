@@ -14,11 +14,18 @@ noise. Feeding in config.settings' own AVG_RENT_PER_SQM_BY_BUNDESLAND lets
 the model learn a *correction* on top of a known regional anchor instead of
 having to relearn regional price levels from a small sample.
 
-Why an IQR outlier filter: the raw scrape has clear parsing/listing noise
-(price/m² observed from 0.01 to 240 — a garage or storage listing, or a
-mis-parsed price, isn't a comparable rental). Classic Tukey IQR bounds on
-price-per-sqm remove these before fitting, not after — an unfiltered fit
-would let a handful of broken rows dominate the loss.
+Why a fixed sanity ceiling, not an adaptive IQR bound: the raw scrape has
+clear parsing/listing noise (price/m² observed up into the tens of
+thousands — an unmistakable regex artifact, not a garage/storage listing).
+An early version used a classic Tukey 1.5*IQR bound, but that *adapts* to
+the dataset's own distribution — and this dataset skews low (see
+[[project_scraping_source_bias]] in project memory), so the adaptive bound
+drifted down enough to reject ~5% of real, legitimate small/premium
+listings along with the actual garbage. Replaced with a fixed ceiling
+(price_per_sqm <= 55) picked from a real gap in the data (nothing observed
+55-60 €/m², then a couple of edge cases, then unmistakable garbage) —
+signal and noise are genuinely separable there, a formula didn't need to
+guess it.
 
 distance_from_center_km is real (Luftlinie from Alexanderplatz, looked up,
 not guessed) for Berlin's 5 collected districts — a single postal code per
@@ -108,6 +115,32 @@ def _load_and_clean() -> pd.DataFrame:
         "wbs|wohnberechtigungsschein|sozialwohnung|gefördert|förderung", regex=True
     )
     df = df[~_wbs_mask]
+    # Tenant-occupied ("vermietet") rows are excluded — a sitting tenant's
+    # existing rent (possibly on an old, Mietpreisbremse-capped contract)
+    # isn't a current free-market Angebotsmiete, and there's no reliable
+    # correction for that (see scraping/rent_comps.py's own
+    # _EXCLUDE_KEYWORDS, applied at live-scrape time; this is a second,
+    # independent filter for rows added directly, e.g. manually
+    # transcribed real comps that were never scraped through that path).
+    # "unvermietet"/"nicht vermietet" contain "vermietet" as a substring
+    # (it means the opposite — vacant) — excluded from the match first,
+    # same fix already applied in scraping/sale_listings.py's
+    # _is_tenant_occupied.
+    _raw_text_lower = df["raw_text"].fillna("").str.lower()
+    _occupied_mask = (
+        _raw_text_lower.str.contains("vermietet", regex=False)
+        & ~_raw_text_lower.str.contains("unvermietet|nicht vermietet", regex=True)
+    )
+    df = df[~_occupied_mask]
+    # Furnished ("möbliert") rows aren't excluded, but price-adjusted: a
+    # furnished short-stay let commands a real premium over the standard
+    # unfurnished long-term lease this model predicts for — user's estimate
+    # (2026-07-09), not independently sourced: roughly 12% of monthly rent.
+    # Adjusting and keeping the row uses the real comp instead of discarding
+    # it outright, at the cost of trusting this specific correction factor.
+    _FURNISHED_PRICE_DISCOUNT = 0.12
+    _furnished_mask = df["raw_text"].fillna("").str.lower().str.contains("möbliert|moebliert", regex=True)
+    df.loc[_furnished_mask, "price"] = df.loc[_furnished_mask, "price"] * (1 - _FURNISHED_PRICE_DISCOUNT)
     df["era"] = df["era"].fillna("")
     df["is_altbau"] = (df["era"] == "altbau").astype(int)
     df["is_neubau"] = (df["era"] == "neubau").astype(int)
@@ -134,10 +167,21 @@ def _load_and_clean() -> pd.DataFrame:
 
     df["price_per_sqm"] = df["price"] / df["area_sqm"]
 
-    q1, q3 = df["price_per_sqm"].quantile([0.25, 0.75])
-    iqr = q3 - q1
-    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
-    return df[(df["price_per_sqm"] >= lower) & (df["price_per_sqm"] <= upper)].copy()
+    # A 1.5*IQR bound (the earlier version) *adapts* to whatever the bulk of
+    # the dataset looks like — and since this session's whole investigation
+    # found the dataset skews low (platform-selection bias, see
+    # [[project_scraping_source_bias]]), that adaptive bound had drifted
+    # low enough (~23.6 €/m² upper cutoff) to reject ~214 real-looking rows
+    # (5% of the cleaned set) in the 23.6-54 €/m² range — exactly the
+    # small/premium segment this session spent two days trying to stop
+    # under-predicting, while keeping them would have helped. Checked the
+    # actual distribution instead of trusting the formula: real values taper
+    # off smoothly up to ~54 €/m², then there's a genuine gap (zero rows
+    # 55-60 €/m²), then a couple of edge cases, then unmistakable parsing
+    # garbage (e.g. a literal 12345678 price). A fixed sanity ceiling at
+    # that real gap, not a self-adapting statistical formula, is what
+    # actually separates signal from garbage here.
+    return df[(df["price_per_sqm"] >= 0.5) & (df["price_per_sqm"] <= 55)].copy()
 
 
 _CALIBRATION_RATIO_BOUNDS = (0.7, 1.8)  # clip against a single noisy/thin region swinging wildly
