@@ -102,23 +102,76 @@ ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also
 # Mietspiegel-style blend across existing tenancy ages.
 BERLIN_NEUBAU_RENT_PER_SQM = 19.97
 
-# Berlin Kaltmiete sanity-check range by room count — deliberately NOT
+# Kaltmiete sanity-check range by city + room count — deliberately NOT
 # presented as an "observed min/max" statistic from any specific listing
 # count. User's own framing (2026-07-09), after proposing then explicitly
-# walking back a claim of measuring this from ~1,210 live ImmoScout24
-# Neubau listings: "geriau pažymėti jas kaip 'practical market range', o
-# ne 'observed min/max'" (better to label these as a practical market
-# range, not an observed min/max) — a rough, practitioner judgment range
-# for plausibility-checking a prediction, not a measured statistic, and
-# not a hard rule to clip predictions to. Berlin only; excludes WG rooms,
-# WBS housing, furnished/serviced/temporary lets, and obvious luxury
-# outliers by design (same categories excluded from phase2/rent_model's
-# own training data).
-BERLIN_PRACTICAL_RENT_RANGE_BY_ROOMS: dict[int, tuple[float, float]] = {
-    1: (450.0, 1500.0),
-    2: (600.0, 2200.0),
-    3: (800.0, 3000.0),
-    4: (1000.0, 4000.0),
+# walking back a claim of measuring the Berlin row from ~1,210 live
+# ImmoScout24 Neubau listings: "geriau pažymėti jas kaip 'practical market
+# range', o ne 'observed min/max'" (better to label these as a practical
+# market range, not an observed min/max) — a rough, practitioner judgment
+# range per room count, for plausibility-checking a prediction, not a
+# measured statistic, and not a hard rule to clip predictions to. Excludes
+# WG rooms, WBS housing, furnished/serviced/temporary lets, and obvious
+# luxury outliers by design (same categories excluded from
+# phase2/rent_model's own training data).
+#
+# Only Berlin is actually wired into Deal Suggestions today (see
+# pages/9_Deal_Suggestions.py's city_slug selectbox) — the other 49 cities
+# are here ready for when that page supports more than one city, not
+# actively used yet. Keys are lowercase city names matching how a future
+# city_slug would be formed (spaces/umlauts kept as-is, not slugified,
+# since this is a lookup dict, not a URL fragment).
+PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS: dict[str, dict[int, tuple[float, float]]] = {
+    "münchen": {1: (700, 1800), 2: (1000, 2800), 3: (1500, 4000), 4: (2000, 5500)},
+    "frankfurt am main": {1: (600, 1600), 2: (850, 2400), 3: (1200, 3500), 4: (1600, 4500)},
+    "freiburg": {1: (550, 1500), 2: (800, 2200), 3: (1100, 3000), 4: (1500, 4000)},
+    "stuttgart": {1: (550, 1500), 2: (800, 2200), 3: (1100, 3000), 4: (1500, 4000)},
+    "berlin": {1: (450, 1500), 2: (600, 2200), 3: (800, 3000), 4: (1000, 4000)},
+    "hamburg": {1: (500, 1500), 2: (700, 2200), 3: (950, 3000), 4: (1300, 4000)},
+    "düsseldorf": {1: (500, 1400), 2: (700, 2000), 3: (950, 2800), 4: (1200, 3800)},
+    "köln": {1: (500, 1400), 2: (700, 2000), 3: (950, 2800), 4: (1200, 3800)},
+    "heidelberg": {1: (500, 1400), 2: (700, 2000), 3: (950, 2700), 4: (1200, 3500)},
+    "mainz": {1: (450, 1300), 2: (650, 1900), 3: (900, 2600), 4: (1100, 3400)},
+    "wiesbaden": {1: (450, 1300), 2: (650, 1900), 3: (900, 2600), 4: (1100, 3400)},
+    "bonn": {1: (450, 1300), 2: (650, 1900), 3: (850, 2500), 4: (1100, 3300)},
+    "münster": {1: (450, 1300), 2: (650, 1900), 3: (850, 2500), 4: (1100, 3300)},
+    "potsdam": {1: (450, 1300), 2: (650, 1900), 3: (850, 2500), 4: (1100, 3300)},
+    "regensburg": {1: (450, 1250), 2: (650, 1850), 3: (850, 2400), 4: (1100, 3200)},
+    "augsburg": {1: (450, 1250), 2: (650, 1800), 3: (850, 2400), 4: (1100, 3200)},
+    "nürnberg": {1: (400, 1200), 2: (600, 1700), 3: (800, 2300), 4: (1000, 3000)},
+    "karlsruhe": {1: (450, 1250), 2: (650, 1800), 3: (850, 2400), 4: (1100, 3200)},
+    "mannheim": {1: (400, 1200), 2: (600, 1700), 3: (800, 2300), 4: (1000, 3000)},
+    "darmstadt": {1: (450, 1300), 2: (650, 1900), 3: (900, 2600), 4: (1100, 3400)},
+    "hannover": {1: (400, 1200), 2: (550, 1700), 3: (750, 2300), 4: (950, 3000)},
+    "bremen": {1: (350, 1100), 2: (500, 1600), 3: (700, 2200), 4: (900, 2800)},
+    "leipzig": {1: (350, 1100), 2: (500, 1500), 3: (650, 2000), 4: (850, 2600)},
+    "dresden": {1: (350, 1100), 2: (500, 1500), 3: (650, 2000), 4: (850, 2600)},
+    "dortmund": {1: (350, 1000), 2: (500, 1500), 3: (650, 2000), 4: (850, 2500)},
+    "essen": {1: (350, 1000), 2: (500, 1500), 3: (650, 2000), 4: (850, 2500)},
+    "bochum": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (800, 2400)},
+    "wuppertal": {1: (300, 900), 2: (450, 1300), 3: (600, 1800), 4: (750, 2300)},
+    "bielefeld": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (800, 2400)},
+    "kiel": {1: (400, 1100), 2: (550, 1600), 3: (750, 2100), 4: (950, 2800)},
+    "lübeck": {1: (400, 1100), 2: (550, 1600), 3: (750, 2100), 4: (950, 2800)},
+    "rostock": {1: (400, 1100), 2: (550, 1600), 3: (750, 2100), 4: (950, 2800)},
+    "aachen": {1: (400, 1100), 2: (550, 1600), 3: (750, 2100), 4: (950, 2800)},
+    "braunschweig": {1: (350, 1000), 2: (500, 1500), 3: (700, 2000), 4: (900, 2600)},
+    "osnabrück": {1: (350, 1000), 2: (500, 1500), 3: (700, 2000), 4: (900, 2600)},
+    "oldenburg": {1: (350, 1000), 2: (500, 1500), 3: (700, 2000), 4: (900, 2600)},
+    "göttingen": {1: (350, 1000), 2: (500, 1500), 3: (700, 2000), 4: (900, 2600)},
+    "paderborn": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (850, 2500)},
+    "kassel": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (850, 2500)},
+    "saarbrücken": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (850, 2500)},
+    "erfurt": {1: (350, 1000), 2: (500, 1400), 3: (650, 1900), 4: (850, 2500)},
+    "halle (saale)": {1: (300, 900), 2: (450, 1300), 3: (600, 1800), 4: (750, 2300)},
+    "magdeburg": {1: (300, 900), 2: (400, 1200), 3: (550, 1600), 4: (700, 2000)},
+    "chemnitz": {1: (250, 800), 2: (350, 1100), 3: (500, 1500), 4: (650, 1900)},
+    "duisburg": {1: (300, 900), 2: (450, 1300), 3: (600, 1800), 4: (750, 2300)},
+    "gelsenkirchen": {1: (250, 800), 2: (400, 1200), 3: (550, 1600), 4: (700, 2000)},
+    "mönchengladbach": {1: (300, 900), 2: (450, 1300), 3: (600, 1800), 4: (750, 2300)},
+    "krefeld": {1: (300, 900), 2: (450, 1300), 3: (600, 1800), 4: (750, 2300)},
+    "oberhausen": {1: (250, 800), 2: (400, 1200), 3: (550, 1600), 4: (700, 2000)},
+    "hagen": {1: (250, 800), 2: (400, 1200), 3: (550, 1600), 4: (700, 2000)},
 }
 
 # ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────

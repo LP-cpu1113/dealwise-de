@@ -95,6 +95,27 @@ def test_predict_rent_per_sqm_applies_bundesland_calibration():
     assert calibrated == pytest.approx(raw_prediction * berlin_ratio)
 
 
+def test_predict_rent_per_sqm_clamps_to_practical_city_range_when_given():
+    """settings.PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS is a last-resort
+    sanity backstop on top of calibration — a deliberately absurd input
+    (huge area, cheap Bundesland) should still land inside Berlin's rough
+    1-room range when city="berlin" is passed, and NOT be clamped when it
+    isn't."""
+    fit = train()
+    listing = ListingData(
+        source_url="t", source_site="manual", purchase_price=100000,
+        living_area_sqm=500.0, rooms=1.0, bundesland="Sachsen-Anhalt",
+    )
+    unclamped = predict_rent_per_sqm(listing, trained=fit)
+    clamped_per_sqm = predict_rent_per_sqm(listing, trained=fit, city="berlin")
+
+    from config.settings import PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS
+    lo, hi = PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS["berlin"][1]
+
+    assert unclamped * 500.0 > hi  # the deliberately absurd input really is out of range unclamped
+    assert lo <= clamped_per_sqm * 500.0 <= hi
+
+
 def test_predict_rent_per_sqm_uses_the_better_performing_model():
     listing = ListingData(source_url="t", source_site="manual", purchase_price=300000, living_area_sqm=70.0)
     fit = train()

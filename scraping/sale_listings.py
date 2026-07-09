@@ -302,7 +302,7 @@ def find_similar_deals(
             has_fitted_kitchen=candidate.has_fitted_kitchen,
             is_provisionsfrei=candidate.is_provisionsfrei,
         )
-        rent_per_sqm = predict_rent_per_sqm(listing, trained=trained)
+        rent_per_sqm = predict_rent_per_sqm(listing, trained=trained, city=city_slug)
         if rent_per_sqm is None:
             continue
         predicted_rent_monthly = rent_per_sqm * candidate.area_sqm

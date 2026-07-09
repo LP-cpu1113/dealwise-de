@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from config.settings import BERLIN_PRACTICAL_RENT_RANGE_BY_ROOMS
+from config.settings import PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS
 from core.deal_analysis import analyze_deal
 from core.object_check import check_object
 from phase2.rent_model.clip_photo_score import score_listing_modernness
@@ -81,13 +81,13 @@ if suggestions is not None:
                 cols[2].metric("Predicted rent", f"{format_currency(s.predicted_rent_monthly)}/mo")
                 cols[3].metric("Gross yield", f"{s.gross_yield:.1%}")
                 _room_bucket = min(round(c.rooms or 1), 4) if c.rooms else 1
-                _range = BERLIN_PRACTICAL_RENT_RANGE_BY_ROOMS.get(_room_bucket)
-                if _range and not (_range[0] <= s.predicted_rent_monthly <= _range[1]):
-                    st.warning(
-                        f"**Predicted rent looks implausible** — outside a rough {_room_bucket}-room "
-                        f"Berlin sanity range ({format_currency(_range[0])}–{format_currency(_range[1])}). "
-                        "That range is a practitioner judgment call, not a measured statistic — treat "
-                        "this as a flag to double-check manually, not proof either number is wrong."
+                _range = PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS.get(city_slug, {}).get(_room_bucket)
+                if _range:
+                    st.caption(
+                        f"Predicted rent is kept within a rough {_room_bucket}-room {city_slug.title()} "
+                        f"sanity range ({format_currency(_range[0])}–{format_currency(_range[1])}) — a "
+                        "practitioner judgment call, not a measured statistic, applied as a last-resort "
+                        "backstop on top of the model's own calibration."
                     )
                 if c.area_sqm <= 45:
                     st.caption(

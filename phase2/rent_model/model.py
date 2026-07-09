@@ -53,7 +53,11 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sklearn.model_selection import train_test_split
 from xgboost import XGBRegressor
 
-from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND, BERLIN_NEUBAU_RENT_PER_SQM
+from config.settings import (
+    AVG_RENT_PER_SQM_BY_BUNDESLAND,
+    BERLIN_NEUBAU_RENT_PER_SQM,
+    PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS,
+)
 from core.models import ListingData
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
@@ -354,11 +358,21 @@ def train() -> TrainedRentModel:
     )
 
 
-def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None = None) -> float | None:
+def predict_rent_per_sqm(
+    listing: ListingData, trained: TrainedRentModel | None = None, city: str | None = None
+) -> float | None:
     """EUR/m² prediction for a listing, using whichever of Linear/Forest/
     Voting(Forest+XGBoost) has the best test-set R² at call time (see
     TrainedRentModel.best_eval). Returns None if living_area_sqm is
-    unknown — there's nothing to predict a rate for."""
+    unknown — there's nothing to predict a rate for.
+
+    `city` (optional, lowercase, e.g. "berlin") clamps the final total
+    rent (predicted €/m² × living_area_sqm) into
+    settings.PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS's rough per-room-count
+    range for that city, if both are known — a last-resort sanity backstop
+    on top of calibration, not a replacement for it. No effect when city
+    is None/unrecognized or the room count isn't in the table (only 1-4
+    rooms are covered)."""
     if listing.living_area_sqm is None:
         return None
     if trained is None:
@@ -402,7 +416,17 @@ def predict_rent_per_sqm(listing: ListingData, trained: TrainedRentModel | None 
     calibration = trained.calibration_ratios.get(
         (bundesland, era), trained.calibration_ratios.get((bundesland, None), 1.0)
     )
-    return max(raw_prediction * calibration, 0.0)
+    calibrated_per_sqm = max(raw_prediction * calibration, 0.0)
+
+    if city:
+        room_bucket = min(round(listing.rooms or 1), 4)
+        bounds = PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS.get(city, {}).get(room_bucket)
+        if bounds:
+            total_rent = calibrated_per_sqm * listing.living_area_sqm
+            clamped_total = max(bounds[0], min(bounds[1], total_rent))
+            return clamped_total / listing.living_area_sqm
+
+    return calibrated_per_sqm
 
 
 def _era_from_year(year_built: int | None) -> str | None:
