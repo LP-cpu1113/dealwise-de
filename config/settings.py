@@ -102,6 +102,25 @@ ASSUMED_GROSS_YIELD = 0.04  # last-resort rent fallback when living area is also
 # Mietspiegel-style blend across existing tenancy ages.
 BERLIN_NEUBAU_RENT_PER_SQM = 19.97
 
+# Berlin Kaltmiete sanity-check range by room count — deliberately NOT
+# presented as an "observed min/max" statistic from any specific listing
+# count. User's own framing (2026-07-09), after proposing then explicitly
+# walking back a claim of measuring this from ~1,210 live ImmoScout24
+# Neubau listings: "geriau pažymėti jas kaip 'practical market range', o
+# ne 'observed min/max'" (better to label these as a practical market
+# range, not an observed min/max) — a rough, practitioner judgment range
+# for plausibility-checking a prediction, not a measured statistic, and
+# not a hard rule to clip predictions to. Berlin only; excludes WG rooms,
+# WBS housing, furnished/serviced/temporary lets, and obvious luxury
+# outliers by design (same categories excluded from phase2/rent_model's
+# own training data).
+BERLIN_PRACTICAL_RENT_RANGE_BY_ROOMS: dict[int, tuple[float, float]] = {
+    1: (450.0, 1500.0),
+    2: (600.0, 2200.0),
+    3: (800.0, 3000.0),
+    4: (1000.0, 4000.0),
+}
+
 # ── Running cost assumptions (simplified per-sqm rules of thumb) ─────────────
 ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung (building only, not tenant Hausrat), €/m²/year — research/building_insurance_cost.md
 ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld
