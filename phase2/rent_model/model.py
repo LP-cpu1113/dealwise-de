@@ -65,24 +65,35 @@ from core.models import ListingData
 from phase2.rent_model.geo_distance import distance_from_city_center_km
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
-# has_balcony/has_fitted_kitchen were dropped 2026-07-11 — real gap found
-# manually: both are keyword-search-derived (see _load_and_clean below,
-# "mentioned" is the only confident signal, not real presence/absence),
-# and both are CONFOUNDED with size in this dataset (listings mentioning
-# either amenity average ~10% larger, more rooms — bigger apartments have
-# a real, already-modeled lower price_per_sqm via area_sqm/rooms). Trees
-# still picked up this residual correlation despite area_sqm already being
-# a feature, so a genuinely small unit that DOES have a real, confirmed
-# balcony+kitchen (Dörpfeldstraße, 30m², both true) got penalized as if it
-# were more like the larger apartments that also happen to have them —
-# 681€ vs. a real, checked comp of 727€. Dropping both: R² barely moved
-# (0.4361 -> 0.4332, checked directly) while the real comp's prediction
-# improved (681€ -> 701€, checked directly) — not a tradeoff worth keeping
-# these two near-noise features for (forest feature_importances_ were
-# 0.007 and 0.002, the two lowest of all eight original features).
+# has_balcony was dropped 2026-07-11 — real gap found manually: it's
+# keyword-search-derived (see _load_and_clean below, "mentioned" is the
+# only confident signal, not real presence/absence) and its raw negative
+# correlation with price_per_sqm (11.69 vs 12.40 €/m²) is almost entirely
+# explained by a regional confound, not a real balcony effect — checked
+# directly by comparing residuals after controlling for
+# area/rooms/bundesland_avg/era: 0.014 vs -0.054 (near zero) once that
+# control is in, vs. cheaper Bundesländer (Sachsen 25.9%, Thüringen 24.0%)
+# genuinely mentioning "Balkon" far more often than expensive ones
+# (Berlin 14.3%, Hamburg 12.7%) for reasons unrelated to the balcony
+# itself.
+#
+# has_fitted_kitchen (Einbauküche) is KEPT despite a similar, only
+# partially-explained raw negative correlation (11.23 vs 12.34 €/m²,
+# residual -0.42 even after controlling for area/rooms/bundesland_avg/era
+# — smaller than the raw gap but not explained away like balcony's) — the
+# user's explicit call (2026-07-11): a landlord-provided fitted kitchen is
+# a real, substantial (~5-10k€) cost difference for a tenant in Germany
+# (bare "Kochnische" vs. Einbauküche is a well-known real distinction, not
+# a decorative amenity like a balcony), and it's very often stated right
+# in the listing's own title, not just buried in prose — a real,
+# meaningful signal worth keeping even though this dataset's specific
+# negative correlation isn't fully explained by the confounds checked so
+# far (possibly an ad-writing-style effect — cheaper/mid-market listings
+# explicitly advertise it as a selling point more than premium ones that
+# treat it as a given — but not confirmed).
 _FEATURES = [
     "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
-    "distance_from_center_km",
+    "distance_from_center_km", "has_fitted_kitchen",
 ]
 
 
@@ -339,6 +350,7 @@ def predict_rent_per_sqm(
                 "is_neubau": 1 if era == "neubau" else 0,
                 "bundesland_avg_rent_per_sqm": bundesland_avg,
                 "distance_from_center_km": distance_from_city_center_km(listing.plz, listing.bundesland),
+                "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
             }
         ]
     )

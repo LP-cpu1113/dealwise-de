@@ -72,6 +72,7 @@ def test_predict_rent_per_sqm_applies_no_calibration_multiplier():
     raw_features = pd.DataFrame([{
         "area_sqm": 30.0, "rooms": 1.0, "is_altbau": 0, "is_neubau": 1,
         "bundesland_avg_rent_per_sqm": 17.86, "distance_from_center_km": 0.0,
+        "has_fitted_kitchen": 0,
     }])
     raw_prediction = max(float(best_model.predict(raw_features)[0]), 0.0)
 
@@ -112,6 +113,7 @@ def test_predict_rent_per_sqm_uses_the_better_performing_model():
     features = pd.DataFrame([{
         "area_sqm": 70.0, "rooms": 2.0, "is_altbau": 0, "is_neubau": 0,
         "bundesland_avg_rent_per_sqm": 12.78, "distance_from_center_km": 0.0,
+        "has_fitted_kitchen": 0,
     }])
     # n_jobs=-1 parallelized fit/predict can introduce tiny (ULP-level)
     # floating-point differences between two separate .predict() calls on
