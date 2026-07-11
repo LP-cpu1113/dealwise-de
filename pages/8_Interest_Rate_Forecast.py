@@ -81,12 +81,15 @@ for p in points:
 for band in bands:
     bands[band] = sorted(bands[band], key=lambda pt: pt.month)
 
-years_ahead = st.slider("Years to forecast", min_value=1, max_value=30, value=10)
+years_ahead = 30  # fixed, not user-adjustable — the longest term this page covers (30y fixed rate)
 periods_ahead = years_ahead * 12
 
 today_year_month = date.today()
 
-_pre_mfi_mean = float(np.mean([p.rate * 100 for p in get_pre_mfi_history()]))
+_pre_mfi_points = sorted(get_pre_mfi_history(), key=lambda p: p.month)
+_pre_mfi_mean = float(np.mean([p.rate * 100 for p in _pre_mfi_points]))
+_pre_mfi_months = [p.month for p in _pre_mfi_points]
+_pre_mfi_rates = [p.rate * 100 for p in _pre_mfi_points]
 
 fig = go.Figure()
 # Real size of the actual 2022 shock (same "Over 10 years" band used in the
@@ -122,6 +125,11 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
     real_fc = [r * rescale for r in fc_rates]
 
     color = _TERM_COLORS[term]
+    if term == 20:
+        # Reference rescale for the ONE shared pre-MFI line below — "Over 10
+        # years" is the longest/most representative real band, and 20y is
+        # the first term that uses it as its proxy (see _TERM_PROXY_BAND).
+        _pre_mfi_rescale_ref = rescale
     fig.add_trace(go.Scatter(
         x=months, y=real_hist, mode="lines", line=dict(color=color, width=1.5),
         name=f"{term} years",
@@ -159,6 +167,27 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
             mode="markers", marker=dict(size=10, color="#d03b3b", symbol="star"),
             showlegend=False,
         ))
+
+# ONE single, neutral black line for 1967-2002 — not a colored per-term
+# extension (an earlier version tried that and was real, correctly caught
+# as misleading: the source has NO term breakdown at all, and per its own
+# docstring covers, at best, a 5-year fixation (1982-2002) or an undefined
+# mix of "all kinds of interest agreements" (1967-1982) — neither is
+# meaningfully close to a 20 or 30-year fixed rate, so implying those
+# specific lines have real 1967-2002 ancestry would overstate what this
+# data actually is. Rescaled using the "Over 10 years" band's own factor
+# (computed once, at term==20 above) purely so it lands at a sensible
+# level next to the rescaled colored lines — not a claim that this
+# represents any specific term. Connects to real per-term data at 2003,
+# when the MFI-Zinsstatistik (with an actual term breakdown) begins.
+_over10_first = min(bands["Over 10 years"], key=lambda p: p.month)
+_pre_mfi_rescaled = [r * _pre_mfi_rescale_ref for r in _pre_mfi_rates]
+fig.add_trace(go.Scatter(
+    x=[*_pre_mfi_months, _over10_first.month],
+    y=[*_pre_mfi_rescaled, _over10_first.rate * 100 * _pre_mfi_rescale_ref],
+    mode="lines", line=dict(color="#1a1a1a", width=2, dash="dot"), opacity=0.75,
+    name="1967-2002 (blended, no term breakdown — for context only)",
+))
 
 fig.update_layout(
     yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=480,
