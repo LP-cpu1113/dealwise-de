@@ -17,7 +17,7 @@ Every number is computed by deterministic Python in `core/`. The Claude API (`ll
 
 ```
 dealwise-de/
-├── app.py                     # Landing page, global Streamlit config
+├── DealWise.py                # Landing page, global Streamlit config
 ├── pages/                     # One file per step (Streamlit multipage app)
 │   ├── 1_Buying_Power.py
 │   ├── 2_Object_Check.py
@@ -63,7 +63,7 @@ playwright install chromium --with-deps
 cp .env.example .env
 # fill in ANTHROPIC_API_KEY (required) and APIFY_API_TOKEN (optional fallback)
 
-streamlit run app.py
+streamlit run DealWise.py
 ```
 
 ## Scraping sources
@@ -97,7 +97,7 @@ rest of the app is fully functional.
 `railway.toml` builds with Nixpacks and runs:
 
 ```
-playwright install chromium --with-deps && streamlit run app.py --server.port $PORT --server.address 0.0.0.0
+playwright install chromium --with-deps && streamlit run DealWise.py --server.port $PORT --server.address 0.0.0.0
 ```
 
 Set `ANTHROPIC_API_KEY` (and optionally `APIFY_API_TOKEN`) as Railway environment variables before deploying.

@@ -116,7 +116,7 @@ BERLIN_NEUBAU_RENT_PER_SQM = 19.97
 # phase2/rent_model's own training data).
 #
 # Only Berlin is actually wired into Deal Suggestions today (see
-# pages/9_Deal_Suggestions.py's city_slug selectbox) — the other 49 cities
+# pages/7_Deal_Suggestions.py's city_slug selectbox) — the other 49 cities
 # are here ready for when that page supports more than one city, not
 # actively used yet. Keys are lowercase city names matching how a future
 # city_slug would be formed (spaces/umlauts kept as-is, not slugified,

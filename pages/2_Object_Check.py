@@ -40,7 +40,7 @@ for _k, _v in load_form_state(_PAGE_KEY).items():
     st.session_state.setdefault(_k, _v)
 
 st.set_page_config(page_title="Object Check — DealWise", page_icon="🏠", layout="wide")
-st.title("Step 2 — Object Check")
+st.title("2 — Object Check")
 st.caption(
     "Paste a Kleinanzeigen.de, immobilien.de, or Quoka.de listing URL for automatic analysis. "
     "Other sites (Immowelt, ImmoScout24) aren't auto-scraped — "
@@ -222,7 +222,7 @@ if listing is not None:
             except Exception:
                 st.caption("AI explanation unavailable right now — the numbers above are still accurate.")
 
-        st.page_link("pages/6_Deal_Analysis.py", label="Next → Deal Analysis")
+        st.page_link("pages/3_Deal_Analysis.py", label="Next → Deal Analysis")
 
     except ValueError as e:
         st.warning(str(e))

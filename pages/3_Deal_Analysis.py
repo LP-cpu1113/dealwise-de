@@ -26,7 +26,7 @@ from utils.formatting import format_currency
 from utils.session_state import add_to_portfolio, get_buying_power, get_object_check, set_deal_analysis
 
 st.set_page_config(page_title="Deal Analysis — DealWise", page_icon="🏠", layout="wide")
-st.title("Step 3 — Deal Analysis")
+st.title("3 — Deal Analysis")
 st.caption("The full picture: score, cash flow, tax, equity, and risk.")
 
 buying_power = get_buying_power()
@@ -154,4 +154,4 @@ if save_clicked:
         )
     )
     st.success(f"Added \"{label}\" to Deal Comparison.")
-    st.page_link("pages/7_Deal_Comparison.py", label="→ View Deal Comparison")
+    st.page_link("pages/6_Deal_Comparison.py", label="→ View Deal Comparison")

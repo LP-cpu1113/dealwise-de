@@ -21,7 +21,7 @@ from utils.formatting import format_currency
 from utils.session_state import get_buying_power, get_portfolio, remove_from_portfolio, set_object_check
 
 st.set_page_config(page_title="Deal Comparison — DealWise", page_icon="🏠", layout="wide")
-st.title("Deal Comparison")
+st.title("6 — Deal Comparison")
 st.caption("Compare every property you've saved from Deal Analysis, side by side.")
 
 portfolio = get_portfolio()
@@ -29,7 +29,7 @@ portfolio = get_portfolio()
 if not portfolio:
     st.info("No properties saved yet. Run Deal Analysis on a listing, then use "
              "\"Add to Comparison\" to add it here.")
-    st.page_link("pages/6_Deal_Analysis.py", label="→ Go to Deal Analysis")
+    st.page_link("pages/3_Deal_Analysis.py", label="→ Go to Deal Analysis")
     st.stop()
 
 sorted_portfolio = sorted(portfolio, key=lambda entry: entry.deal_analysis.investment_score.total_score, reverse=True)
@@ -77,7 +77,7 @@ for entry in sorted_portfolio:
                 st.warning("Complete Step 1 — Buying Power first (this listing's own saved analysis used your buying power at the time it was saved, which isn't kept here).")
             else:
                 set_object_check(check_object(entry.listing, buying_power))
-                st.switch_page("pages/6_Deal_Analysis.py")
+                st.switch_page("pages/3_Deal_Analysis.py")
     with col3:
         if st.button("Remove", key=f"remove_{entry.id}"):
             remove_from_portfolio(entry.id)

@@ -33,7 +33,7 @@ _STATIC_FORM_KEYS = [
 ]
 
 st.set_page_config(page_title="Buying Power — DealWise", page_icon="🏠", layout="wide")
-st.title("Step 1 — Buying Power")
+st.title("1 — Buying Power")
 st.caption("How much can you safely finance?")
 
 # Restore from disk before any widget is created, so a server restart (which

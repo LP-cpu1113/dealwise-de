@@ -251,7 +251,7 @@ def fetch_sale_candidates(city_slug: str = "berlin") -> list[SaleCandidate]:
 
 
 def fetch_photo_urls(candidate: SaleCandidate) -> list[str]:
-    """One extra detail-page visit, on demand only (see pages/9_Deal_Suggestions.py
+    """One extra detail-page visit, on demand only (see pages/7_Deal_Suggestions.py
     — this isn't called for every candidate automatically, only when the
     user explicitly asks to score one). Site-specific photo URL patterns
     confirmed by direct inspection this session (immobilien.de:

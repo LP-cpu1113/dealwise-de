@@ -10,7 +10,7 @@ here (AfA, mortgage interest, Hausgeld, insurance against rental income) is
 specific to Anlage V. None of it applies to a self-occupied (Eigennutzung)
 home: there's no rental income to deduct against, and AfA on an
 owner-occupied home isn't deductible under German tax law at all. See
-pages/5_Tax_Module.py for the explicit warning shown to the user.
+pages/5_Tax_Impact.py for the explicit warning shown to the user.
 
 `hausgeld_net_annual` is only the landlord's non-recoverable share of
 Hausgeld (Instandhaltungsrücklage + Verwaltungskosten — see

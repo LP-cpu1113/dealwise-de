@@ -1,8 +1,8 @@
 """Real-anchored mortgage rate projection for a specific fixed-rate term.
 
 Same AR(1)/Ornstein-Uhlenbeck mean-reversion model as
-pages/4_Interest_Rate_Forecast.py — extracted here so any other page
-(e.g. the Tax Module's Anschlussfinanzierung/refinancing-rate estimate)
+pages/8_Interest_Rate_Forecast.py — extracted here so any other page
+(e.g. the Tax Impact page's Anschlussfinanzierung/refinancing-rate estimate)
 can reuse the identical, already-critiqued methodology instead of
 re-deriving its own. See research/interest_rate_forecast_model_comparison.md
 for why mean-reversion (not Holt's trend family) and why the reference

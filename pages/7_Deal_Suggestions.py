@@ -22,7 +22,7 @@ from utils.formatting import format_currency
 from utils.session_state import get_buying_power, set_object_check
 
 st.set_page_config(page_title="Deal Suggestions — DealWise", page_icon="🏠", layout="wide")
-st.title("Deal Suggestions")
+st.title("7 — Deal Suggestions")
 st.caption(
     "Real, currently-listed properties on immobilien.de and Quoka.de within your budget — each run "
     "through the same full analysis as Step 2/3 (Investment Score, cash flow, tax), fetched live "
@@ -114,7 +114,7 @@ if suggestions is not None:
                 with load_col:
                     if object_check is not None and st.button("Load into Deal Analysis", key=f"load_{c.href}"):
                         set_object_check(object_check)
-                        st.switch_page("pages/6_Deal_Analysis.py")
+                        st.switch_page("pages/3_Deal_Analysis.py")
                 with photo_col:
                     if st.button("Score photos (CLIP)", key=f"clip_{c.href}"):
                         with st.spinner("Scoring photo condition — first run downloads the CLIP model..."):
