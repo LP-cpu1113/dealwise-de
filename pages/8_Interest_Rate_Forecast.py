@@ -25,14 +25,17 @@ the *level* it reverts to is NOT: this project found the same band's
 full-history mean ranges from 2.4% to 7.75% depending only on which
 years you happen to average (see research/interest_rate_forecast_model_comparison.md),
 which makes a single "historical mean" an easily cherry-picked, unstable
-target. Reference level used here: each band's own last-5-year mean —
-recent enough to reflect the post-ZIRP regime, smoothed enough not to
-just be today's number restated.
+target. Reference level used here: the average of the whole 1967-2002
+era's mean and the whole 2003-2026 era's mean, each ERA weighted
+equally (not a naive pool of raw points, which would let 2003-2026's
+281 monthly points swamp 1967-2002's 35 annual ones and understate how
+high rates ran before the 2010s ZIRP decade) — reflecting the real,
+current "r-star may have risen back toward pre-ZIRP norms" argument
+(Fed/ECB research, L. Summers).
 """
 
 from __future__ import annotations
 
-import statistics
 from datetime import date
 
 import numpy as np
@@ -41,7 +44,6 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from config.settings import ASSUMED_INTEREST_RATES
-from phase2.bank_comparison.scraper import get_bank_rates
 from phase2.mortgage_rates.fetcher import get_rate_history
 from phase2.mortgage_rates.historical_1967 import get_pre_mfi_history
 from phase2.rate_forecast.forecasting import backtest, fit_ar1_reversion, fit_holt, forecast, forecast_mean_reversion
@@ -56,20 +58,22 @@ _SHOCK_WINDOW_END = date(2023, 1, 1)
 _TERM_PROXY_BAND = {10: "5-10 years", 20: "Over 10 years", 30: "Over 10 years"}
 _TERM_COLORS = {10: "#2a78d6", 20: "#c0562e", 30: "#c9a227"}
 
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    r, g, b = int(hex_color[1:3], 16), int(hex_color[3:5], 16), int(hex_color[5:7], 16)
+    return f"rgba({r},{g},{b},{alpha})"
+
 st.title("8 — Interest Rate Forecast")
 st.caption("Real rate today per fixed term, projected using the closest real historical growth trend.")
 
 st.warning(
-    "No German statistic has ever tracked 20/30-year fixed mortgage rates as separate historical "
-    "series — only up to 1yr / 1-5yr / 5-10yr / over-10yr bands exist. So each line below is anchored "
-    "to a **real, distinct rate today** for that exact term (Finanztip.de, verbatim-verified), then "
-    "projected using **mean-reversion** (AR(1)/Ornstein-Uhlenbeck), not a trend method — interest rates "
-    "revert toward a normal level rather than trending indefinitely, unlike sales or prices. The "
-    "reversion target is the **average of the whole 1967-2002 era and the whole 2003-2026 era**, each "
-    "weighted equally — not a naive pool, which would let 2003-2026's 281 monthly points swamp "
-    "1967-2002's 35 annual points and understate how high rates ran before the 2010s ZIRP decade. This "
-    "reflects the real, current 'r-star may have risen back toward pre-ZIRP norms' argument (Fed/ECB "
-    "research, L. Summers) — see research/interest_rate_forecast_model_comparison.md."
+    "German mortgage rate history goes back to **1967**, with longer fixed-rate periods available "
+    "from **2003** onward. Rates declined following the 2008 financial crisis and the subsequent "
+    "eurozone debt crisis, as the ECB lowered interest rates to support the weak economy and make "
+    "borrowing and refinancing cheaper. They remained exceptionally low from the mid-2010s, reaching "
+    "historic lows in **2020–2021**, before rising sharply from **2022** as high inflation led to "
+    "rapid interest rate increases. Future rates are projected **30 years ahead** using **mean "
+    "reversion** toward long-term levels."
 )
 
 with st.spinner("Loading historical rates..."):
@@ -139,20 +143,21 @@ for term, proxy_band in _TERM_PROXY_BAND.items():
         mode="lines", line=dict(color=color, width=1.5, dash="dash"),
         name=f"{term}y — Central" if term == 10 else None, showlegend=(term == 10),
     ))
-    # Scenarios, not a statistical band — per the Bernanke Review's own
-    # critique of fan charts (BoE, 2024/2025): named scenarios communicate
-    # uncertainty better than a shaded interval. Magnitude = the real 2022
-    # shock size (+2.78pp over 33 months, "Over 10 years" band), not a
-    # guess — see research/interest_rate_forecast_model_comparison.md.
+    # Shaded ± range, not named scenario lines — width = the real 2022 shock
+    # size (+2.78pp over 33 months, "Over 10 years" band), not a guess, see
+    # research/interest_rate_forecast_model_comparison.md. No legend entry:
+    # self-explanatory as a range around the central line without needing
+    # to read "Upside"/"Downside" text.
+    upper = [v + _SHOCK_SIZE_PP for v in real_fc]
+    lower = [max(v - _SHOCK_SIZE_PP, 0.5) for v in real_fc]
     fig.add_trace(go.Scatter(
-        x=[months[-1], *future_months], y=[real_hist[-1], *[v + _SHOCK_SIZE_PP for v in real_fc]],
-        mode="lines", line=dict(color=color, width=1, dash="dot"), opacity=0.55,
-        name="Upside (another 2022-sized shock)" if term == 10 else None, showlegend=(term == 10),
+        x=[months[-1], *future_months], y=[real_hist[-1], *lower],
+        mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip",
     ))
     fig.add_trace(go.Scatter(
-        x=[months[-1], *future_months], y=[real_hist[-1], *[max(v - _SHOCK_SIZE_PP, 0.5) for v in real_fc]],
-        mode="lines", line=dict(color=color, width=1, dash="dot"), opacity=0.55,
-        name="Downside (renewed ECB easing)" if term == 10 else None, showlegend=(term == 10),
+        x=[months[-1], *future_months], y=[real_hist[-1], *upper],
+        mode="lines", line=dict(width=0), fill="tonexty", fillcolor=_rgba(color, 0.18),
+        showlegend=False, hoverinfo="skip",
     ))
     if term == 10:
         # single "today" star, on the band closest to spanning all terms' anchor date
@@ -186,70 +191,20 @@ fig.add_trace(go.Scatter(
     x=[*_pre_mfi_months, _over10_first.month],
     y=[*_pre_mfi_rescaled, _over10_first.rate * 100 * _pre_mfi_rescale_ref],
     mode="lines", line=dict(color="#1a1a1a", width=2, dash="dot"), opacity=0.75,
-    name="1967-2002 (blended, no term breakdown — for context only)",
+    name="1967-2002 (context only)",
 ))
 
 fig.update_layout(
-    yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=480,
-    legend=dict(orientation="h", yanchor="bottom", y=1.02),
+    yaxis=dict(title="Effective annual rate (%)", dtick=1, showgrid=True, gridcolor="#E5E5E5"),
+    height=480,
+    xaxis=dict(
+        title="Date", dtick="M60", tickformat="%Y", range=[_pre_mfi_months[0], future_months[-1]],
+        showgrid=True, gridcolor="#E5E5E5",
+    ),
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+    margin=dict(t=10),
 )
 st.plotly_chart(fig, use_container_width=True)
-st.caption(
-    "Colored solid = real per-term "
-    "historical shape from 2003 (rescaled to today's real rate for that term). Dashed = 3 named "
-    "scenarios, not a statistical band (per the Bank of England's own move away from fan charts): "
-    "**Central** = mean-reversion forecast (AR(1)/Ornstein-Uhlenbeck). **Upside/Downside** = Central "
-    f"±{_SHOCK_SIZE_PP:.2f}pp, the *real* size of the 2022 shock (same data as the stress test below) — "
-    "not a guess. Shocks this size aren't rare: the US Fed alone has had 12 hiking cycles since 1965, "
-    "roughly one every 5 years, so a repeat within this chart's horizon is closer to the historical norm "
-    "than an edge case. Red stars = today's real, distinct rate per term "
-    "(config.settings.ASSUMED_INTEREST_RATES, 80% LTV column)."
-)
-
-with st.expander("Full raw historical data, 1967-present (technical, unscaled)"):
-    st.caption(
-        "Every line above is rescaled to a specific term's real rate today. This shows the same "
-        "underlying data **as officially published**, with no rescaling — two sources stitched at "
-        "2003, not one continuous series: 1967-2002 (grey) is a single blended rate, no term "
-        "breakdown, and its own definition changes twice within that range (Bundesbank \"Lange "
-        "Zeitreihen\"). 2003-present (color) is the real MFI-Zinsstatistik by fixation band. The two "
-        "are \"only very limitedly comparable\" per Bundesbank's own documentation."
-    )
-    with st.spinner("Loading current bank rates for comparison..."):
-        bank_rates, bank_scraped_at = get_bank_rates()
-
-    raw_fig = go.Figure()
-    pre_mfi_sorted = sorted(get_pre_mfi_history(), key=lambda p: p.month)
-    raw_fig.add_trace(go.Scatter(
-        x=[p.month for p in pre_mfi_sorted], y=[p.rate * 100 for p in pre_mfi_sorted],
-        mode="lines", line=dict(color="#4a4a4a", width=2, dash="dot"), name="1967-2002 (blended, pre-MFI)",
-    ))
-    for band_name, band_pts in bands.items():
-        raw_fig.add_trace(go.Scatter(
-            x=[pt.month for pt in band_pts], y=[pt.rate * 100 for pt in band_pts],
-            mode="lines", line=dict(width=2), name=band_name,
-        ))
-    if bank_rates:
-        today_avg = statistics.mean(r.effective_rate for r in bank_rates)
-        latest_month = max(pt.month for pt in points) if points else None
-        if latest_month:
-            raw_fig.add_trace(go.Scatter(
-                x=[latest_month], y=[today_avg * 100], mode="markers+text",
-                marker=dict(size=14, color="red", symbol="star"), text=["Today (bank comparison avg)"],
-                textposition="top center", name="Today (bank comparison avg)",
-            ))
-    raw_fig.update_layout(
-        yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=450,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02),
-    )
-    st.plotly_chart(raw_fig, use_container_width=True)
-    st.caption(f"2003-present data last fetched: {fetched_at.strftime('%Y-%m-%d %H:%M UTC')}.")
-    if bank_rates:
-        st.caption(
-            f"Red star: average of {len(bank_rates)} rates from the Bank Comparison page "
-            f"({today_avg:.2%}) — a real-world cross-check against the official series above, not "
-            "itself part of the Bundesbank data."
-        )
 
 st.subheader("Historical stress test: the 2022 rate shock")
 st.caption(
@@ -294,8 +249,11 @@ if months[0] <= _SHOCK_FORECAST_ORIGIN and months[-1] >= _SHOCK_WINDOW_END:
         )
     )
     stress_fig.update_layout(
-        yaxis_title="Effective annual rate (%)", xaxis_title="Date", height=400,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02),
+        yaxis=dict(title="Effective annual rate (%)", dtick=1, showgrid=True, gridcolor="#E5E5E5"),
+        height=400,
+        xaxis=dict(title="Date", dtick="M12", tickformat="%Y", showgrid=True, gridcolor="#E5E5E5"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+        margin=dict(t=10),
     )
     st.plotly_chart(stress_fig, use_container_width=True)
     st.metric("Largest forecast error during the 2022 shock", f"{max_error:+.2f} pp")
