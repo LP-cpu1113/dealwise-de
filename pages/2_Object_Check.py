@@ -39,7 +39,6 @@ _FORM_KEYS = [
 for _k, _v in load_form_state(_PAGE_KEY).items():
     st.session_state.setdefault(_k, _v)
 
-st.set_page_config(page_title="Object Check — DealWise", page_icon="🏠", layout="wide")
 st.title("2 — Object Check")
 st.caption(
     "Paste a Kleinanzeigen.de, immobilien.de, or Quoka.de listing URL for automatic analysis. "

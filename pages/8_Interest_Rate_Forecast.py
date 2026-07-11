@@ -56,7 +56,6 @@ _SHOCK_WINDOW_END = date(2023, 1, 1)
 _TERM_PROXY_BAND = {10: "5-10 years", 20: "Over 10 years", 30: "Over 10 years"}
 _TERM_COLORS = {10: "#2a78d6", 20: "#c0562e", 30: "#c9a227"}
 
-st.set_page_config(page_title="Interest Rate Forecast — DealWise", page_icon="🏠", layout="wide")
 st.title("8 — Interest Rate Forecast")
 st.caption("Real rate today per fixed term, projected using the closest real historical growth trend.")
 

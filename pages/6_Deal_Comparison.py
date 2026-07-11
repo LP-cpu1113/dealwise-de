@@ -20,7 +20,6 @@ from core.object_check import check_object
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, get_portfolio, remove_from_portfolio, set_object_check
 
-st.set_page_config(page_title="Deal Comparison — DealWise", page_icon="🏠", layout="wide")
 st.title("6 — Deal Comparison")
 st.caption("Compare every property you've saved from Deal Analysis, side by side.")
 

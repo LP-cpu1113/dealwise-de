@@ -21,7 +21,6 @@ from scraping.sale_listings import fetch_photo_urls, find_similar_deals
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, set_object_check
 
-st.set_page_config(page_title="Deal Suggestions — DealWise", page_icon="🏠", layout="wide")
 st.title("7 — Deal Suggestions")
 st.caption(
     "Real, currently-listed properties on immobilien.de and Quoka.de within your budget — each run "

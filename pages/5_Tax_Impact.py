@@ -19,7 +19,6 @@ from phase2.tax_module.projection import project_anlage_v
 from utils.formatting import format_currency
 from utils.session_state import get_buying_power, get_deal_analysis, get_object_check
 
-st.set_page_config(page_title="Tax Impact — DealWise", page_icon="🏠", layout="wide")
 st.title("5 — Tax Impact")
 st.caption("Multi-year Anlage V projection and real tax impact — Deutsche Einkommensteuer §32a EStG, 2026.")
 

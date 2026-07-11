@@ -32,7 +32,6 @@ _STATIC_FORM_KEYS = [
     "fixed_rate_term_years", "tilgung_rate_pct",
 ]
 
-st.set_page_config(page_title="Buying Power — DealWise", page_icon="🏠", layout="wide")
 st.title("1 — Buying Power")
 st.caption("How much can you safely finance?")
 

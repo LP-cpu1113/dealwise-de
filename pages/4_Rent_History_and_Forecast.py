@@ -26,7 +26,6 @@ from utils.session_state import get_object_check
 
 _ROOM_COLORS = {"1 room": "#2a78d6", "2 rooms": "#3fa66e", "3 rooms": "#c0562e"}
 
-st.set_page_config(page_title="Rent History — DealWise", page_icon="🏠", layout="wide")
 st.title("4 — Rent History & Forecast")
 st.caption("How rent for this specific listing has developed, and a statistical trend extrapolation forward.")
 
