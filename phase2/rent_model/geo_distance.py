@@ -1,14 +1,27 @@
 """Real (Haversine) distance from a postal code to its own city's center —
-used to fill distance_from_center_km for training data collection.
+used both to fill distance_from_center_km for training data collection AND
+(as of 2026-07-09) at live prediction time in
+phase2/rent_model/model.py:predict_rent_per_sqm, which previously hardcoded
+0.0 for every single prediction regardless of the listing's real location —
+a real bug found manually (a 62m² Berlin-Rudow listing, ~13km from
+Alexanderplatz, was predicted as if it were exactly at the city center; the
+model is genuinely sensitive to this feature, ~1356€/mo at distance=0 vs.
+~1010€/mo at distance=15km for the same listing otherwise).
 
 Data source: WZBSocialScienceCenter/plz_geocoord (github.com/WZBSocialScienceCenter/plz_geocoord),
 a free, public dataset of every German postal code's geographic centroid —
 cached locally at data/plz_geocoord.csv.
 
-Only computed for postal codes that are genuinely districts of the SAME
-city (SAME_CITY_GROUPS below) — there's no meaningful "distance" between
-two different, unrelated cities (e.g. München vs. Nürnberg), so any postal
-code not listed in a group is 0.0 (it's its own reference point).
+Only computed for a postal code belonging to a Bundesland in
+SAME_CITY_GROUPS (Berlin, Hamburg — the only Bundesländer in this app
+represented by several postal codes of the SAME city, see
+collect_training_data.py's _LOCATIONS) — there's no meaningful "distance"
+between two different, unrelated cities (e.g. München vs. Nürnberg), so any
+other Bundesland is 0.0 (it's its own reference point). Any postal code in
+the geocoord dataset works now, not just the small hand-picked list of
+training-data collection points — that list was only ever "which locations
+we bothered to scrape for training data," not a completeness claim about
+which real Berlin/Hamburg postal codes exist.
 
 Known limitation (verified against Berlin's own hand-researched, real
 Luftlinie-from-Alexanderplatz distances before trusting this for new
@@ -32,15 +45,12 @@ _GEOCOORD_PATH = Path(__file__).parent / "data" / "plz_geocoord.csv"
 # representing the SAME city — every other Bundesland entry in
 # collect_training_data.py's _LOCATIONS is its own separate, standalone
 # city, so it gets 0.0 rather than being compared to some other city.
+# "center" is the reference postal code (Berlin: 10115 Mitte, home to
+# Alexanderplatz); ANY other postal code of that same Bundesland is a valid
+# comparison point (see module docstring — no allowlist restriction).
 SAME_CITY_GROUPS: dict[str, dict[str, object]] = {
-    "Berlin": {"center": "10115", "members": [
-        "10115", "10405", "12043", "10585", "12679",
-        "10247", "13597", "12165", "12101", "12435", "10315", "13403",
-        "10439", "10785", "13581", "12623", "13439",
-    ]},
-    "Hamburg": {"center": "20095", "members": [
-        "20095", "21073", "22765", "22525", "22457", "22417", "22769", "21149",
-    ]},
+    "Berlin": {"center": "10115"},
+    "Hamburg": {"center": "20095"},
 }
 
 
@@ -59,17 +69,17 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return float(2 * r * np.arcsin(np.sqrt(a)))
 
 
-def distance_from_city_center_km(plz: str) -> float:
-    """0.0 unless `plz` is a member of a SAME_CITY_GROUPS entry (i.e. a real
-    district of Berlin or Hamburg specifically) — then the real Haversine
-    distance to that city's own center postal code."""
+def distance_from_city_center_km(plz: str | None, bundesland: str | None) -> float:
+    """0.0 unless `bundesland` is a SAME_CITY_GROUPS entry (Berlin or
+    Hamburg specifically — see module docstring) and `plz` has a real
+    geocoord entry — then the real Haversine distance to that city's own
+    center postal code. `plz` doesn't need to be from any hand-picked list;
+    any real postal code of that Bundesland works."""
+    if not plz or bundesland not in SAME_CITY_GROUPS:
+        return 0.0
     plz = str(plz).zfill(5)
-    center_plz = None
-    for group in SAME_CITY_GROUPS.values():
-        if plz in group["members"]:
-            center_plz = group["center"]
-            break
-    if center_plz is None or center_plz == plz:
+    center_plz = SAME_CITY_GROUPS[bundesland]["center"]
+    if plz == center_plz:
         return 0.0
 
     geo = _load_geocoord()

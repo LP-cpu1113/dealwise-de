@@ -65,6 +65,7 @@ class ListingData(BaseModel):
     last_renovated_year: int | None = None    # a well-renovated older building can rent/sell like a much newer one
     energy_class: str | None = None
     location: str | None = None
+    plz: str | None = None  # postal code — used to compute a real distance_from_center_km at rent-prediction time (see phase2/rent_model/geo_distance.py), not just as a display field
     bundesland: str | None = None
     listed_rent: float | None = None
     hausgeld: float | None = None

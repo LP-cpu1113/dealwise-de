@@ -94,6 +94,14 @@ class SaleCandidate:
     has_fitted_kitchen: bool | None
     is_tenant_occupied: bool | None  # see _is_tenant_occupied — None means not mentioned either way
     is_provisionsfrei: bool | None  # see _is_provisionsfrei (scraping/parser.py) — None means not mentioned either way
+    # None here means "unknown", which the rent model treats the same as a
+    # real, known 1949-2009 (Bestand) build — it does NOT get a boosted
+    # calibration ratio like Neubau (see phase2/rent_model/model.py's
+    # _compute_calibration_ratios). immobilien.de's search-result cards
+    # never carry this (only the detail page does, not fetched here — see
+    # module docstring); Quoka's does, since a detail page is already
+    # visited per candidate for other fields.
+    year_built: int | None
 
 
 @dataclass
@@ -141,6 +149,7 @@ def _parse_sale_card(href: str, text: str) -> SaleCandidate | None:
         # itself, not buried in prose.
         is_tenant_occupied=_is_tenant_occupied(text),
         is_provisionsfrei=_is_provisionsfrei(text, None, {}),
+        year_built=None,  # not present on the card — see SaleCandidate.year_built
     )
 
 
@@ -229,6 +238,7 @@ def _fetch_quoka_candidates(city_slug: str) -> list[SaleCandidate]:
                 has_fitted_kitchen=listing.has_fitted_kitchen,
                 is_tenant_occupied=_is_tenant_occupied(raw["title"] + " " + raw.get("description", "")),
                 is_provisionsfrei=listing.is_provisionsfrei,
+                year_built=listing.year_built,  # to_listing_data already parsed it from this same detail-page visit
             ))
         browser.close()
     return candidates
@@ -297,6 +307,8 @@ def find_similar_deals(
             purchase_price=candidate.price,
             living_area_sqm=candidate.area_sqm,
             rooms=candidate.rooms,
+            year_built=candidate.year_built,
+            plz=candidate.plz,
             bundesland="Berlin" if city_slug == "berlin" else None,
             has_balcony=candidate.has_balcony,
             has_fitted_kitchen=candidate.has_fitted_kitchen,

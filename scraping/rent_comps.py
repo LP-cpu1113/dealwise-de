@@ -90,7 +90,13 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
             return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
 
     if listing.living_area_sqm:
-        predicted_rent_per_sqm = predict_rent_per_sqm(listing)
+        # plz (just extracted above) feeds predict_rent_per_sqm's real
+        # distance-from-center-km lookup — listing.plz itself is usually
+        # unset (to_listing_data doesn't parse it from raw.locality), so
+        # without this the model always assumed distance=0 (city center)
+        # for every prediction, a real bug found manually 2026-07-09.
+        listing_for_prediction = listing.model_copy(update={"plz": plz}) if plz else listing
+        predicted_rent_per_sqm = predict_rent_per_sqm(listing_for_prediction)
         if predicted_rent_per_sqm is not None:
             return listing.living_area_sqm * predicted_rent_per_sqm, "a trained hedonic regression model"
 

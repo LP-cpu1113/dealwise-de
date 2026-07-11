@@ -346,7 +346,7 @@ def collect() -> None:
     rows = []
     scraped_at = datetime.now(timezone.utc).isoformat()
     for plz, bundesland in _LOCATIONS:
-        distance_km = distance_from_city_center_km(plz)
+        distance_km = distance_from_city_center_km(plz, bundesland)
         print(f"Scraping {plz} ({bundesland}, {distance_km}km from center)...")
         comps = fetch_raw_comps(plz, max_pages=_MAX_PAGES_PER_LOCATION)
         if comps is None:

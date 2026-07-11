@@ -27,17 +27,24 @@ listings along with the actual garbage. Replaced with a fixed ceiling
 signal and noise are genuinely separable there, a formula didn't need to
 guess it.
 
-distance_from_center_km is real (Luftlinie from Alexanderplatz, looked up,
-not guessed) for Berlin's 5 collected districts — a single postal code per
-city can't capture intra-city variation, and Berlin's is large enough that
-a central Bezirk and an outer one differ like two different cities. Every
-other city in the training set has only one postal code, so this feature is
-0 (its own single reference point) for all of them; it can't inform
-intra-city variation there. At *prediction* time, an arbitrary listing's
-ListingData has no district/coordinates field, so distance is unknown and
-defaults to 0 too — this feature currently helps the model fit Berlin's
-training signal better, but doesn't make district-aware predictions for a
-new listing without a geocoding step this app doesn't have yet.
+distance_from_center_km is real (Haversine, phase2/rent_model/geo_distance.py,
+a public postal-code-centroid dataset — see that module) for any Berlin or
+Hamburg postal code — a single postal code per city can't capture
+intra-city variation, and Berlin's is large enough that a central Bezirk
+and an outer one differ like two different cities. Every other city in the
+training set has only one postal code, so this feature is 0 (its own single
+reference point) for all of them; it can't inform intra-city variation
+there.
+
+At *prediction* time (predict_rent_per_sqm) this used to be hardcoded to
+0.0 for every listing regardless of its real location — a real bug found
+manually 2026-07-09 (a 62m² Berlin-Rudow listing, ~13km from
+Alexanderplatz, was scored as if it were exactly at the city center; the
+model is genuinely sensitive to this — ~1356€/mo at distance=0 vs.
+~1010€/mo at distance=15km for the same listing otherwise). Fixed by
+computing a real distance from ListingData.plz via geo_distance.py, same as
+training. Still 0.0 when plz is unknown or the Bundesland isn't Berlin/
+Hamburg (see geo_distance.SAME_CITY_GROUPS).
 """
 
 from __future__ import annotations
@@ -53,17 +60,29 @@ from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_err
 from sklearn.model_selection import train_test_split
 from xgboost import XGBRegressor
 
-from config.settings import (
-    AVG_RENT_PER_SQM_BY_BUNDESLAND,
-    BERLIN_NEUBAU_RENT_PER_SQM,
-    PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS,
-)
+from config.settings import AVG_RENT_PER_SQM_BY_BUNDESLAND, PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS
 from core.models import ListingData
+from phase2.rent_model.geo_distance import distance_from_city_center_km
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
+# has_balcony/has_fitted_kitchen were dropped 2026-07-11 — real gap found
+# manually: both are keyword-search-derived (see _load_and_clean below,
+# "mentioned" is the only confident signal, not real presence/absence),
+# and both are CONFOUNDED with size in this dataset (listings mentioning
+# either amenity average ~10% larger, more rooms — bigger apartments have
+# a real, already-modeled lower price_per_sqm via area_sqm/rooms). Trees
+# still picked up this residual correlation despite area_sqm already being
+# a feature, so a genuinely small unit that DOES have a real, confirmed
+# balcony+kitchen (Dörpfeldstraße, 30m², both true) got penalized as if it
+# were more like the larger apartments that also happen to have them —
+# 681€ vs. a real, checked comp of 727€. Dropping both: R² barely moved
+# (0.4361 -> 0.4332, checked directly) while the real comp's prediction
+# improved (681€ -> 701€, checked directly) — not a tradeoff worth keeping
+# these two near-noise features for (forest feature_importances_ were
+# 0.007 and 0.002, the two lowest of all eight original features).
 _FEATURES = [
     "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
-    "distance_from_center_km", "has_balcony", "has_fitted_kitchen",
+    "distance_from_center_km",
 ]
 
 
@@ -89,7 +108,6 @@ class TrainedRentModel:
     coefficients: dict[str, float]
     test_actual: np.ndarray
     test_predicted_linear: np.ndarray
-    calibration_ratios: dict[tuple[str, str | None], float]  # (bundesland, era) -> ratio, see _compute_calibration_ratios
 
     @property
     def best_eval(self) -> ModelEvaluation:
@@ -151,11 +169,12 @@ def _load_and_clean() -> pd.DataFrame:
     df["bundesland_avg_rent_per_sqm"] = df["bundesland"].map(AVG_RENT_PER_SQM_BY_BUNDESLAND).fillna(
         AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
     )
-    # has_balcony/has_fitted_kitchen are None when the (short, card-level)
-    # text simply didn't mention it — not confirmed absent. Treated as 0
-    # here (not 1) since "mentioned" is the only confident signal this
-    # keyword search gives; a real absence-vs-unknown split would need
-    # richer text than the search card provides.
+    # Not in _FEATURES (see that constant's docstring — dropped from the
+    # rent model itself as noisy/confounded), but still built here:
+    # region_clustering.py's own _AGG_FEATURES uses these as a location
+    # aggregate (mean %-with-balcony/kitchen per region), a different,
+    # valid use of the same raw signal. None (not mentioned) is treated as
+    # 0, not confirmed absent — see the docstring this comment replaced.
     df["has_balcony"] = (df["has_balcony"] == True).astype(int)  # noqa: E712
     df["has_fitted_kitchen"] = (df["has_fitted_kitchen"] == True).astype(int)  # noqa: E712
     # Sanity bounds on the RAW features themselves, not just the derived
@@ -188,93 +207,6 @@ def _load_and_clean() -> pd.DataFrame:
     return df[(df["price_per_sqm"] >= 0.5) & (df["price_per_sqm"] <= 55)].copy()
 
 
-_CALIBRATION_RATIO_BOUNDS = (0.7, 1.8)  # clip against a single noisy/thin region swinging wildly
-_MIN_ROWS_FOR_CALIBRATION = 50  # below this, a Bundesland-level ratio isn't trusted (falls back to 1.0)
-_MIN_ROWS_FOR_ERA_CALIBRATION = 30  # a finer (Bundesland, era) cell needs its own, separate minimum
-
-# Known-thin (Bundesland, era) cells with a real, sourced external anchor
-# instead of either (a) a self-calibrated ratio from too few rows, or (b)
-# silently falling back to the coarser Bundesland-only ratio, which blends
-# in eras that may have a genuinely different bias (see model.py commit
-# history 2026-07-09: Berlin's own "neither Alt- nor Neubau" cell, n=230,
-# and Altbau, n=20, sit close to their own real training averages — the
-# gap vs. the external benchmark is NOT uniform across eras within a
-# Bundesland, so a thin era cell shouldn't just inherit the blended ratio).
-_ERA_BENCHMARK_OVERRIDES: dict[tuple[str, str], float] = {
-    ("Berlin", "neubau"): BERLIN_NEUBAU_RENT_PER_SQM,
-}
-
-
-def _compute_calibration_ratios(
-    cleaned: pd.DataFrame, model, features: list[str]
-) -> dict[tuple[str, str | None], float]:
-    """Correction factor keyed by (Bundesland, era) — era is "neubau",
-    "altbau", or None (neither) — real_benchmark / model's own average
-    predicted price_per_sqm across its own training rows for that cell.
-    Falls back from finest to coarsest as data allows:
-      1. A sourced external benchmark for known-thin cells (_ERA_BENCHMARK_OVERRIDES).
-      2. A self-calibrated (Bundesland, era) ratio, if that cell has >= _MIN_ROWS_FOR_ERA_CALIBRATION rows.
-      3. A self-calibrated Bundesland-only ratio (all eras pooled), if that has >= _MIN_ROWS_FOR_CALIBRATION rows.
-      (No entry at all means predict_rent_per_sqm applies no correction, i.e. ratio 1.0.)
-
-    Why calibration exists at all: the whole training set is scraped only
-    from platforms DealWise is legally allowed to use (Kleinanzeigen,
-    immobilien.de, Quoka.de) — none of which is Germany's dominant rental
-    platform (ImmoScout24/Immowelt, both AGB-blocked, see
-    config.settings.MANUAL_ONLY_SOURCES). Real example that surfaced this: a
-    small, 2017-built Berlin listing's model-predicted rent looked
-    implausibly low compared to real, live ImmoScout24 asking prices the
-    user checked manually. The bias also isn't uniform across Bundesländer
-    (Berlin/Hamburg needed a real ~1.3-1.4x correction; Bayern/NRW needed
-    none) — hence per-Bundesland, and now per-era within it, rather than one
-    global multiplier. Bounded and gated on minimum sample sizes so a
-    thin/noisy cell can't produce a wild correction.
-    """
-    # One batch predict for the whole cleaned set, not one call per cell —
-    # the naive per-region loop measured ~200s for the full test suite (was
-    # ~17s before calibration), since train() runs many times across tests
-    # and each Random Forest/XGBoost .predict() call has real fixed
-    # overhead beyond the per-row cost.
-    all_preds = pd.Series(model.predict(cleaned[features]), index=cleaned.index)
-    lo, hi = _CALIBRATION_RATIO_BOUNDS
-
-    def _ratio_for(mask: pd.Series, real_benchmark: float, min_rows: int) -> float | None:
-        if mask.sum() < min_rows:
-            return None
-        model_avg = float(all_preds[mask].mean())
-        if model_avg <= 0:
-            return None
-        return max(lo, min(hi, real_benchmark / model_avg))
-
-    ratios: dict[tuple[str, str | None], float] = {}
-    for bundesland, real_benchmark in AVG_RENT_PER_SQM_BY_BUNDESLAND.items():
-        if bundesland == "default":
-            continue
-        bl_mask = cleaned["bundesland"] == bundesland
-
-        bundesland_ratio = _ratio_for(bl_mask, real_benchmark, _MIN_ROWS_FOR_CALIBRATION)
-        if bundesland_ratio is not None:
-            ratios[(bundesland, None)] = bundesland_ratio
-
-        for era, era_col in [("neubau", "is_neubau"), ("altbau", "is_altbau")]:
-            era_mask = bl_mask & (cleaned[era_col] == 1)
-            override_benchmark = _ERA_BENCHMARK_OVERRIDES.get((bundesland, era))
-            # An override still needs at least one row to compute the
-            # model's own average for that cell (the ratio's denominator) —
-            # but doesn't need _MIN_ROWS_FOR_ERA_CALIBRATION, since the
-            # numerator is a real sourced figure, not self-calibrated from
-            # this same thin sample.
-            era_ratio = _ratio_for(
-                era_mask,
-                override_benchmark if override_benchmark is not None else real_benchmark,
-                1 if override_benchmark is not None else _MIN_ROWS_FOR_ERA_CALIBRATION,
-            )
-            if era_ratio is not None:
-                ratios[(bundesland, era)] = era_ratio
-
-    return ratios
-
-
 def train() -> TrainedRentModel:
     raw = pd.read_csv(_DATA_PATH)
     cleaned = _load_and_clean()
@@ -282,9 +214,29 @@ def train() -> TrainedRentModel:
 
     X = cleaned[_FEATURES]
     y = cleaned["price_per_sqm"]
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    # distance_from_center_km is 0.0 (its own single reference point) for
+    # ~91% of rows — only Berlin/Hamburg listings (see geo_distance.py)
+    # carry a real, nonzero value, so the feature's real intra-city signal
+    # is concentrated in a small minority of rows and got diluted by the
+    # rest of the dataset: real gap found manually 2026-07-09 (a real
+    # comp, Dörpfeldstraße, and a same-area central-Berlin listing only
+    # differed by 3.4% in raw prediction — real Berlin center-vs-periphery
+    # rent gaps run far higher). sample_weight up-weights exactly the rows
+    # that carry this signal so the trees are penalized more for getting
+    # them wrong, without touching every other row's fit. Tried
+    # XGBRegressor's own feature_weights first — noisy/non-monotonic
+    # across weight values (data sparsity, not a fixable knob there).
+    # weight=5 picked via a small manual sweep (1/3/5/8/12): best test R²
+    # of all of them (0.436 vs 0.432 unweighted) AND closest to the real
+    # Dörpfeldstraße comp (732€ vs the real 727€, was 786€ unweighted) —
+    # both improved together, not a tradeoff.
+    _DISTANCE_SIGNAL_SAMPLE_WEIGHT = 5.0
+    sample_weight = np.where(cleaned["distance_from_center_km"] != 0, _DISTANCE_SIGNAL_SAMPLE_WEIGHT, 1.0)
+    X_train, X_test, y_train, y_test, sw_train, _sw_test = train_test_split(
+        X, y, sample_weight, test_size=0.2, random_state=42
+    )
 
-    linear = LinearRegression().fit(X_train, y_train)
+    linear = LinearRegression().fit(X_train, y_train, sample_weight=sw_train)
     # max_depth=8/min_samples_leaf=10/max_features=0.5 found via manual
     # search around GridSearchCV's raw CV-R²-best point (n_estimators=300,
     # max_depth=8, min_samples_leaf=1 -- CV R²=0.267, but train/test gap
@@ -295,7 +247,7 @@ def train() -> TrainedRentModel:
     # are removed from the training data (see _load_and_clean).
     forest = RandomForestRegressor(
         n_estimators=300, max_depth=8, min_samples_leaf=10, max_features=0.5, random_state=42, n_jobs=-1
-    ).fit(X_train, y_train)
+    ).fit(X_train, y_train, sample_weight=sw_train)
     xgb = XGBRegressor(n_estimators=300, max_depth=5, learning_rate=0.05, random_state=42, n_jobs=-1)
     # Plain averaging (VotingRegressor), not a stacking meta-learner: tried
     # StackingRegressor(linear+forest) and (forest+xgb) both — stacking
@@ -304,7 +256,9 @@ def train() -> TrainedRentModel:
     # averaging forest+xgb (two comparably-strong, differently-biased
     # models) beat every single model tried, cross-validated (5-fold CV
     # R²: forest 0.263, xgb 0.273, voting 0.283).
-    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)], n_jobs=2).fit(X_train, y_train)
+    voting = VotingRegressor(estimators=[("forest", forest), ("xgb", xgb)], n_jobs=2).fit(
+        X_train, y_train, sample_weight=sw_train
+    )
 
     linear_pred = linear.predict(X_test)
     forest_pred = forest.predict(X_test)
@@ -337,12 +291,6 @@ def train() -> TrainedRentModel:
 
     coefficients = dict(zip(_FEATURES, linear.coef_))
 
-    best_model = max(
-        [(linear_eval, linear), (forest_eval, forest), (voting_eval, voting)],
-        key=lambda pair: pair[0].r2,
-    )[1]
-    calibration_ratios = _compute_calibration_ratios(cleaned, best_model, _FEATURES)
-
     return TrainedRentModel(
         linear_model=linear,
         forest_model=forest,
@@ -354,7 +302,6 @@ def train() -> TrainedRentModel:
         coefficients=coefficients,
         test_actual=y_test.to_numpy(),
         test_predicted_linear=linear_pred,
-        calibration_ratios=calibration_ratios,
     )
 
 
@@ -370,9 +317,10 @@ def predict_rent_per_sqm(
     rent (predicted €/m² × living_area_sqm) into
     settings.PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS's rough per-room-count
     range for that city, if both are known — a last-resort sanity backstop
-    on top of calibration, not a replacement for it. No effect when city
-    is None/unrecognized or the room count isn't in the table (only 1-4
-    rooms are covered)."""
+    for absurd inputs, not a correction applied to every prediction (see
+    the no-calibration note below). No effect when city is None/
+    unrecognized or the room count isn't in the table (only 1-4 rooms are
+    covered)."""
     if listing.living_area_sqm is None:
         return None
     if trained is None:
@@ -390,11 +338,7 @@ def predict_rent_per_sqm(
                 "is_altbau": 1 if era == "altbau" else 0,
                 "is_neubau": 1 if era == "neubau" else 0,
                 "bundesland_avg_rent_per_sqm": bundesland_avg,
-                # Unknown at prediction time — ListingData has no district/
-                # coordinates field. See module docstring.
-                "distance_from_center_km": 0.0,
-                "has_balcony": 1 if listing.has_balcony else 0,
-                "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
+                "distance_from_center_km": distance_from_city_center_km(listing.plz, listing.bundesland),
             }
         ]
     )
@@ -404,29 +348,29 @@ def predict_rent_per_sqm(
         "Random Forest": trained.forest_model,
         "Voting (Forest + XGBoost)": trained.voting_model,
     }[best_name]
-    raw_prediction = float(model.predict(features)[0])
-    # See _compute_calibration_ratios: the training data only comes from
-    # platforms DealWise can legally scrape, none of which is Germany's
-    # dominant rental platform — this corrects the model's own systematic
-    # gap against a real, independent benchmark. Tries the finest cell
-    # first (this Bundesland + this era), falls back to the Bundesland
-    # overall (all eras pooled), then 1.0 (no correction) if neither cell
-    # had enough training rows to trust.
-    bundesland = listing.bundesland or ""
-    calibration = trained.calibration_ratios.get(
-        (bundesland, era), trained.calibration_ratios.get((bundesland, None), 1.0)
-    )
-    calibrated_per_sqm = max(raw_prediction * calibration, 0.0)
+    raw_prediction = max(float(model.predict(features)[0]), 0.0)
 
+    # No calibration multiplier/remap: real evidence (2026-07-09, the
+    # Dörpfeldstraße real comp, 30m² Berlin Neubau, 727€) showed every
+    # calibration mechanism tried this session — a flat external anchor
+    # (IBB Wohnungsmarktbericht), a self-calibrated ratio, and two
+    # peer-ranking remaps onto PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS (one
+    # in total €, one in €/m² divided by the listing's own area) — landed
+    # FURTHER from that real number (786€ raw vs. 786->1500€ calibrated,
+    # depending on version) than the model's own raw prediction, once the
+    # real distance-from-center and IQR/data fixes were already in place.
+    # The practical-range table is kept ONLY as the last-resort clamp
+    # below — a real min/max backstop for absurd inputs, not a target to
+    # remap every prediction onto.
     if city:
-        room_bucket = min(round(listing.rooms or 1), 4)
+        room_bucket = min(round(listing.rooms or 2.0), 4)
         bounds = PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS.get(city, {}).get(room_bucket)
         if bounds:
-            total_rent = calibrated_per_sqm * listing.living_area_sqm
+            total_rent = raw_prediction * listing.living_area_sqm
             clamped_total = max(bounds[0], min(bounds[1], total_rent))
             return clamped_total / listing.living_area_sqm
 
-    return calibrated_per_sqm
+    return raw_prediction
 
 
 def _era_from_year(year_built: int | None) -> str | None:

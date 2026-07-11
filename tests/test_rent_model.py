@@ -42,44 +42,28 @@ def test_predict_rent_per_sqm_returns_a_positive_rate():
     assert predicted > 0
 
 
-def test_train_produces_calibration_ratios_for_well_represented_bundeslaender():
-    """Real gap found manually: the whole training set only comes from
-    platforms DealWise can legally scrape (none of which is Germany's
-    dominant rental platform), and a real listing's model-predicted rent
-    looked implausibly low vs. real asking prices the user checked by hand.
-    Per-Bundesland calibration corrects the model's own average prediction
-    toward config.settings.AVG_RENT_PER_SQM_BY_BUNDESLAND."""
-    result = train()
-    assert ("Berlin", None) in result.calibration_ratios
-    # A well-represented era cell (the "neither Alt- nor Neubau" bucket,
-    # n=230 for Berlin) gets its own, separate ratio from the Bundesland-wide
-    # one — see _compute_calibration_ratios's fallback-from-finest logic.
-    assert ("Berlin", "neubau") in result.calibration_ratios
-    # Bounded — see _CALIBRATION_RATIO_BOUNDS — so a thin/noisy region can't
-    # swing the correction wildly in either direction.
-    for ratio in result.calibration_ratios.values():
-        assert 0.7 <= ratio <= 1.8
-
-
-def test_predict_rent_per_sqm_applies_bundesland_calibration():
-    """Berlin (per this session's real finding) needs a real correction —
-    the calibrated prediction must be the raw model output times Berlin's
-    own (Neubau-specific, since this listing is a 2017 build) ratio, not
-    the raw output unmodified."""
+def test_predict_rent_per_sqm_applies_no_calibration_multiplier():
+    """No calibration ratio/remap is applied — real evidence (2026-07-09,
+    the Dörpfeldstraße real comp, 30m² Berlin Neubau, real asking rent
+    727€) showed every calibration mechanism tried this session (a flat
+    external anchor from the IBB Wohnungsmarktbericht, a self-calibrated
+    ratio, and two peer-ranking remaps onto
+    settings.PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS) landed FURTHER from
+    that real number than the model's own raw prediction, once the real
+    distance-from-center (geo_distance.py) and IQR/data fixes were already
+    in place. predict_rent_per_sqm's output must equal the underlying
+    model's raw prediction exactly (city=None, so the practical-range
+    clamp — a backstop for absurd inputs only — has nothing to clamp
+    against)."""
     import pandas as pd
 
     fit = train()
-    berlin_ratio = fit.calibration_ratios.get(("Berlin", "neubau"))
-    assert berlin_ratio is not None and berlin_ratio != 1.0
-
     listing = ListingData(
         source_url="t", source_site="manual", purchase_price=300000,
-        living_area_sqm=30.0, rooms=1.0, year_built=2017, bundesland="Berlin",
+        living_area_sqm=30.0, rooms=1.0, year_built=2017, bundesland="Berlin", plz="10115",
     )
-    calibrated = predict_rent_per_sqm(listing, trained=fit)
+    predicted = predict_rent_per_sqm(listing, trained=fit)
 
-    # Same feature construction predict_rent_per_sqm uses internally, fed
-    # straight to the underlying model — the pre-calibration baseline.
     best_model = {
         "Linear Regression": fit.linear_model,
         "Random Forest": fit.forest_model,
@@ -88,16 +72,15 @@ def test_predict_rent_per_sqm_applies_bundesland_calibration():
     raw_features = pd.DataFrame([{
         "area_sqm": 30.0, "rooms": 1.0, "is_altbau": 0, "is_neubau": 1,
         "bundesland_avg_rent_per_sqm": 17.86, "distance_from_center_km": 0.0,
-        "has_balcony": 0, "has_fitted_kitchen": 0,
     }])
     raw_prediction = max(float(best_model.predict(raw_features)[0]), 0.0)
 
-    assert calibrated == pytest.approx(raw_prediction * berlin_ratio)
+    assert predicted == pytest.approx(raw_prediction)
 
 
 def test_predict_rent_per_sqm_clamps_to_practical_city_range_when_given():
     """settings.PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS is a last-resort
-    sanity backstop on top of calibration — a deliberately absurd input
+    sanity backstop on the raw prediction — a deliberately absurd input
     (huge area, cheap Bundesland) should still land inside Berlin's rough
     1-room range when city="berlin" is passed, and NOT be clamped when it
     isn't."""
@@ -129,7 +112,6 @@ def test_predict_rent_per_sqm_uses_the_better_performing_model():
     features = pd.DataFrame([{
         "area_sqm": 70.0, "rooms": 2.0, "is_altbau": 0, "is_neubau": 0,
         "bundesland_avg_rent_per_sqm": 12.78, "distance_from_center_km": 0.0,
-        "has_balcony": 0, "has_fitted_kitchen": 0,
     }])
     # n_jobs=-1 parallelized fit/predict can introduce tiny (ULP-level)
     # floating-point differences between two separate .predict() calls on
