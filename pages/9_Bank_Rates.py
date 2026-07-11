@@ -13,7 +13,7 @@ import streamlit as st
 from phase2.bank_comparison.scraper import get_bank_rates
 from utils.formatting import format_percentage
 
-st.title("Bank Rate Comparison")
+st.title("9 — Bank Rate Comparison")
 st.caption("Real, current mortgage rate examples — refreshed at most once a month.")
 
 st.warning(

@@ -9,6 +9,8 @@ from __future__ import annotations
 from config.settings import (
     ASSUMED_GROSS_YIELD,
     AVG_RENT_PER_SQM_BY_BUNDESLAND,
+    BORDERLINE_OVERAGE_FRACTION,
+    GRUNDBUCH_RATE,
     GRUNDERWERBSTEUER_RATES,
     MAKLER_RATE,
     NOTARY_RATE,
@@ -32,16 +34,23 @@ def check_object(listing: ListingData, buying_power: BuyingPowerResult) -> Objec
     if listing.purchase_price is None:
         raise ValueError("This listing has no purchase price — please fill it in manually.")
 
-    purchase_costs = estimate_purchase_costs(listing.purchase_price, listing.bundesland)
+    purchase_costs = estimate_purchase_costs(listing.purchase_price, listing.bundesland, listing.is_provisionsfrei)
     total_cost = listing.purchase_price + purchase_costs.total_purchase_costs
     verdict = classify_affordability(total_cost, buying_power)
 
     return ObjectCheckResult(listing=listing, purchase_costs=purchase_costs, verdict=verdict)
 
 
-def estimate_purchase_costs(purchase_price: float, bundesland: str | None) -> PurchaseCosts:
+def estimate_purchase_costs(
+    purchase_price: float, bundesland: str | None, is_provisionsfrei: bool | None = None
+) -> PurchaseCosts:
     """Grunderwerbsteuer (state-dependent, see settings.GRUNDERWERBSTEUER_RATES)
-    + notary costs (settings.NOTARY_RATE) + Makler costs (settings.MAKLER_RATE).
+    + notary costs (settings.NOTARY_RATE) + land registry entry
+    (settings.GRUNDBUCH_RATE — a separate fee from the notary's own, for
+    registering the ownership transfer in the Grundbuch) + Makler costs
+    (settings.MAKLER_RATE, skipped when the listing is confirmed
+    "provisionsfrei" — real example found a listing where this default
+    would have overstated total purchase costs by ~6.400€).
 
     Falls back to the national-average Grunderwerbsteuer rate when the
     listing's Bundesland isn't known (most scraped listings only give a city
@@ -51,22 +60,26 @@ def estimate_purchase_costs(purchase_price: float, bundesland: str | None) -> Pu
 
     grunderwerbsteuer = purchase_price * rate
     notary_costs = purchase_price * NOTARY_RATE
-    makler_costs = purchase_price * MAKLER_RATE
+    grundbuch_costs = purchase_price * GRUNDBUCH_RATE
+    makler_costs = 0.0 if is_provisionsfrei else purchase_price * MAKLER_RATE
 
     return PurchaseCosts(
         grunderwerbsteuer=grunderwerbsteuer,
         notary_costs=notary_costs,
+        grundbuch_costs=grundbuch_costs,
         makler_costs=makler_costs,
-        total_purchase_costs=grunderwerbsteuer + notary_costs + makler_costs,
+        total_purchase_costs=grunderwerbsteuer + notary_costs + grundbuch_costs + makler_costs,
     )
 
 
 def classify_affordability(total_cost: float, buying_power: BuyingPowerResult) -> str:
     """Returns "possible" | "borderline" | "too_expensive" based on where
-    total_cost falls relative to max_safe_price / aggressive_limit."""
+    total_cost falls relative to max_safe_price, with a
+    BORDERLINE_OVERAGE_FRACTION cushion above it before calling it
+    outright too expensive."""
     if total_cost <= buying_power.max_safe_price:
         return "possible"
-    if total_cost <= buying_power.aggressive_limit:
+    if total_cost <= buying_power.max_safe_price * (1 + BORDERLINE_OVERAGE_FRACTION):
         return "borderline"
     return "too_expensive"
 

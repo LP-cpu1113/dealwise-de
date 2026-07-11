@@ -29,13 +29,19 @@ def explain_buying_power(result: BuyingPowerResult) -> str:
     """One paragraph summarizing the user's buying power in plain language."""
     prompt = (
         "Here is the user's Step 1 buying power result:\n"
-        f"- Max safe property price: {result.max_safe_price:,.0f} EUR\n"
-        f"- Aggressive limit: {result.aggressive_limit:,.0f} EUR\n"
-        f"- Bank likely limit (loan amount only, before adding savings): "
+        f"- Bank likely limit (loan amount only, before adding equity): "
         f"{result.bank_likely_limit:,.0f} EUR\n"
+        f"- Max safe property price: {result.max_safe_price:,.0f} EUR\n"
         f"- Recommended search range: {result.recommended_search_min:,.0f} - "
-        f"{result.recommended_search_max:,.0f} EUR\n\n"
-        "Explain what this means for how much property they can realistically shop for."
+        f"{result.recommended_search_max:,.0f} EUR\n"
+        f"- Actual monthly mortgage payment for that loan: "
+        f"{result.monthly_payment_for_max_loan:,.0f} EUR\n"
+        f"- Total monthly expenses counted: {result.total_monthly_expenses:,.0f} EUR\n"
+        f"- Remaining loan balance when the {result.fixed_rate_term_years}-year fixed-rate term ends "
+        f"(what would need refinancing): {result.remaining_balance_at_refinancing:,.0f} EUR\n\n"
+        "Explain what this means for how much property they can realistically shop for, and "
+        "briefly mention that the remaining balance will need refinancing at whatever rate is "
+        "available then."
     )
     return _call_claude(prompt)
 

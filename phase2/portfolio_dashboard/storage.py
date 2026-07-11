@@ -5,6 +5,8 @@ data. See core/db.py for where the file lives and its Railway caveat.
 
 from __future__ import annotations
 
+from pydantic import ValidationError
+
 from core.db import get_connection
 from phase2.portfolio_dashboard.models import PortfolioEntry
 
@@ -15,7 +17,19 @@ def get_all() -> list[PortfolioEntry]:
         rows = conn.execute("SELECT id, data FROM portfolio_entries ORDER BY id").fetchall()
     finally:
         conn.close()
-    return [PortfolioEntry.model_validate_json(data).model_copy(update={"id": row_id}) for row_id, data in rows]
+
+    entries = []
+    for row_id, data in rows:
+        try:
+            entries.append(PortfolioEntry.model_validate_json(data).model_copy(update={"id": row_id}))
+        except ValidationError:
+            # A field was added/removed to DealAnalysisResult/ListingData
+            # since this row was saved (real precedent: hausgeld_net_monthly
+            # was added mid-session, 2026-07-08) — one stale row shouldn't
+            # take down the whole comparison page. Skipped, not crashed on;
+            # the underlying analysis is stale anyway once the model changes.
+            continue
+    return entries
 
 
 def add(entry: PortfolioEntry) -> None:

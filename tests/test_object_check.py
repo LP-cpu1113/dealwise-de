@@ -11,11 +11,13 @@ from core.object_check import (
 
 def _buying_power(**overrides) -> BuyingPowerResult:
     defaults = dict(
-        max_safe_price=370000,
-        aggressive_limit=400000,
         bank_likely_limit=330000,
+        max_safe_price=370000,
         recommended_search_min=314500,
         recommended_search_max=370000,
+        monthly_payment_for_max_loan=1155,
+        total_monthly_expenses=200,
+        remaining_balance_at_refinancing=300000,
         total_available_equity=40000,
         tilgung_rate=0.01,
         fixed_rate_term_years=10,
@@ -28,10 +30,11 @@ def test_estimate_purchase_costs_known_bundesland():
     costs = estimate_purchase_costs(279000.0, "Berlin")
 
     assert costs.grunderwerbsteuer == pytest.approx(279000 * 0.06)
-    assert costs.notary_costs == pytest.approx(279000 * 0.015)
+    assert costs.notary_costs == pytest.approx(279000 * 0.01)
+    assert costs.grundbuch_costs == pytest.approx(279000 * 0.005)
     assert costs.makler_costs == pytest.approx(279000 * 0.0357)
     assert costs.total_purchase_costs == pytest.approx(
-        costs.grunderwerbsteuer + costs.notary_costs + costs.makler_costs
+        costs.grunderwerbsteuer + costs.notary_costs + costs.grundbuch_costs + costs.makler_costs
     )
 
 
@@ -42,13 +45,26 @@ def test_estimate_purchase_costs_unknown_bundesland_uses_default():
     assert known_default.grunderwerbsteuer == explicit_default.grunderwerbsteuer == pytest.approx(100000 * 0.055)
 
 
+def test_estimate_purchase_costs_skips_makler_fee_when_provisionsfrei():
+    """Real example found: a listing stated "keine Provision, courtagefrei"
+    but the default MAKLER_RATE would have overstated its total purchase
+    cost by ~6.400€ on a 180.000€ purchase if this weren't respected."""
+    costs = estimate_purchase_costs(180000.0, "Berlin", is_provisionsfrei=True)
+    assert costs.makler_costs == 0.0
+
+    normal_costs = estimate_purchase_costs(180000.0, "Berlin", is_provisionsfrei=False)
+    assert normal_costs.makler_costs == pytest.approx(180000 * 0.0357)
+
+
 def test_classify_affordability_boundaries():
-    bp = _buying_power(max_safe_price=300000, aggressive_limit=350000)
+    """Borderline is a BORDERLINE_OVERAGE_FRACTION (10%) cushion above
+    max_safe_price, not a separately-input aggressive limit."""
+    bp = _buying_power(max_safe_price=300000)
 
     assert classify_affordability(300000, bp) == "possible"
     assert classify_affordability(300001, bp) == "borderline"
-    assert classify_affordability(350000, bp) == "borderline"
-    assert classify_affordability(350001, bp) == "too_expensive"
+    assert classify_affordability(330000, bp) == "borderline"
+    assert classify_affordability(330001, bp) == "too_expensive"
 
 
 def test_check_object_raises_on_missing_price():
@@ -61,7 +77,7 @@ def test_check_object_end_to_end_verdict():
     listing = ListingData(
         source_url="x", source_site="kleinanzeigen.de", purchase_price=279000.0, bundesland="Berlin"
     )
-    result = check_object(listing, _buying_power(max_safe_price=370000, aggressive_limit=400000))
+    result = check_object(listing, _buying_power(max_safe_price=370000))
 
     assert result.verdict == "possible"
     assert result.listing is listing

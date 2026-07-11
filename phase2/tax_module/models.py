@@ -10,8 +10,7 @@ class AnlageVYear(BaseModel):
     rental_income: float
     afa: float                   # building depreciation (Werbungskosten)
     mortgage_interest: float     # this year's interest portion of the annuity payment
-    hausgeld: float
+    hausgeld: float              # landlord's non-recoverable share only — see projection.py's docstring
     insurance: float
-    maintenance: float
     taxable_result: float        # rental_income - all deductions; negative = tax loss
     tax_impact: float            # taxable_result * marginal_tax_rate; negative = tax refund

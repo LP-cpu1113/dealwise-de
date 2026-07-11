@@ -64,9 +64,14 @@ def render_verdict_badge(verdict: str) -> None:
     getattr(st, style)(label)
 
 
-def render_metric_row(metrics: dict[str, str]) -> None:
-    """Row of st.metric() cards, e.g. cash flow, break-even rent, equity."""
-    columns = st.columns(len(metrics))
+def render_metric_row(metrics: dict[str, str], num_columns: int | None = None) -> None:
+    """Row of st.metric() cards, e.g. cash flow, break-even rent, equity.
+
+    num_columns lets a shorter row (e.g. 3 items) still split into the same
+    column width as a fuller row above it (e.g. 4) instead of stretching
+    into wider columns that visually misalign between rows — pass the
+    other row's column count and any extra columns are just left empty."""
+    columns = st.columns(num_columns or len(metrics))
     for column, (label, value) in zip(columns, metrics.items()):
         column.metric(label, value)
 

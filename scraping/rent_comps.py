@@ -35,9 +35,25 @@ _COMP_RE = re.compile(r"([\d.,]+)\s*m²\s*·\s*([\d.,]+)\s*Zi\..*?([\d.,]+)\s*�
 # different rents than a standard unfurnished long-term lease — mixing them
 # into the comp pool would skew the median. Excluded by keyword, since search
 # result cards don't expose a structured "furnished" flag to filter on.
+#
+# "vermietet"/"bereits vermietet" cards are excluded too: those reflect an
+# existing tenancy's Bestandsmiete (rent under a contract that may be 10-20+
+# years old), not a current Angebotsmiete/Neuvertragsmiete — German rent
+# control (Mietpreisbremse) caps annual increases for sitting tenants, so a
+# long-standing contract can sit well below what the same unit would fetch
+# on the market today. Mixing the two would understate the real comp rent.
+#
+# WBS-restricted (Wohnberechtigungsschein) / geförderter Wohnungsbau listings
+# are excluded too: legally rent-capped social housing, not free-market rent
+# at all — mixing them in understates the comp rent for the same reason as
+# above, found via a real example while investigating why a small Neubau
+# unit's predicted rent looked low (14/4358 rows in training_data.csv turned
+# out to mention this, 2/177 of the Neubau-tagged subset).
 _EXCLUDE_KEYWORDS = (
     "möbliert", "moebliert", "wohnen auf zeit", "wg-zimmer",
     "untermiete", "zwischenmiete", "befristet",
+    "vermietet", "bereits vermietet",
+    "wbs", "wohnberechtigungsschein", "sozialwohnung", "gefördert", "förderung",
 )
 
 # Old (pre-war) vs. new construction rent very differently. Rental listing
@@ -66,15 +82,21 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
     if listing.listed_rent:
         return listing.listed_rent, "the listing's own stated rent"
 
-    plz = _extract_plz(listing.location)
+    plz = extract_plz(listing.location)
     if plz and listing.living_area_sqm:
-        target_era = _era_from_year(listing.year_built)
+        target_era = era_from_year(listing.year_built)
         rent_per_sqm = find_comparable_rent_per_sqm(plz, listing.living_area_sqm, listing.rooms, target_era)
         if rent_per_sqm is not None:
             return listing.living_area_sqm * rent_per_sqm, "real comparable rentals nearby (Kleinanzeigen)"
 
     if listing.living_area_sqm:
-        predicted_rent_per_sqm = predict_rent_per_sqm(listing)
+        # plz (just extracted above) feeds predict_rent_per_sqm's real
+        # distance-from-center-km lookup — listing.plz itself is usually
+        # unset (to_listing_data doesn't parse it from raw.locality), so
+        # without this the model always assumed distance=0 (city center)
+        # for every prediction, a real bug found manually 2026-07-09.
+        listing_for_prediction = listing.model_copy(update={"plz": plz}) if plz else listing
+        predicted_rent_per_sqm = predict_rent_per_sqm(listing_for_prediction)
         if predicted_rent_per_sqm is not None:
             return listing.living_area_sqm * predicted_rent_per_sqm, "a trained hedonic regression model"
 
@@ -85,17 +107,23 @@ def estimate_rent(listing: ListingData) -> tuple[float | None, str]:
     return fallback, source
 
 
-def fetch_raw_comps(plz: str) -> list[tuple[float, float, float | None, str | None]] | None:
-    """(price, area_sqm, rooms, era) tuples for every current Kleinanzeigen
-    rental listing near `plz`, unfiltered by target size/rooms/era — the
-    building block both find_comparable_rent_per_sqm (single-listing
-    estimate) and phase2/rent_model's training data collection use. None if
-    the postal code can't be resolved or the scrape fails."""
+def fetch_raw_comps(
+    plz: str, max_pages: int = 1
+) -> list[tuple[float, float, float | None, str | None, str]] | None:
+    """(price, area_sqm, rooms, era, card_text) tuples for every current
+    Kleinanzeigen rental listing near `plz`, unfiltered by target
+    size/rooms/era — the building block both find_comparable_rent_per_sqm
+    (single-listing estimate, always page 1 only — a live single-property
+    estimate doesn't need deep pagination) and phase2/rent_model's training
+    data collection (which passes a higher max_pages for statistical depth)
+    use. card_text is the raw card text (title + description snippet),
+    kept for NLP feature work. None if the postal code can't be resolved or
+    the scrape fails."""
     location_id = _resolve_location_id(plz)
     if location_id is None:
         return None
     try:
-        return _fetch_rental_comps(plz, location_id)
+        return _fetch_rental_comps(plz, location_id, max_pages=max_pages)
     except Exception:
         return None
 
@@ -108,7 +136,7 @@ def find_comparable_rent_per_sqm(
 ) -> float | None:
     """Median EUR/m² asking rent from current Kleinanzeigen rental listings
     near `plz`, filtered to a similar size, room count, and construction era
-    (old/"altbau" vs. new/"neubau" — see `_era_from_year`) as the target, and
+    (old/"altbau" vs. new/"neubau" — see `era_from_year`) as the target, and
     excluding furnished/short-term listings. Returns None if the postal code
     can't be resolved, the scrape fails, or too few comparable listings are
     found (rather than trust a shaky 1-2-listing median).
@@ -119,7 +147,7 @@ def find_comparable_rent_per_sqm(
 
     filtered = [
         price / area
-        for price, area, rooms, era in comps
+        for price, area, rooms, era, _text in comps
         if area > 0
         and abs(area - target_area_sqm) / target_area_sqm <= _AREA_TOLERANCE
         and (target_rooms is None or rooms is None or abs(rooms - target_rooms) <= _ROOM_TOLERANCE)
@@ -131,7 +159,7 @@ def find_comparable_rent_per_sqm(
     return statistics.median(filtered)
 
 
-def _era_from_year(year_built: int | None) -> str | None:
+def era_from_year(year_built: int | None) -> str | None:
     """"altbau" | "neubau" | None (ambiguous / unknown)."""
     if year_built is None:
         return None
@@ -151,7 +179,7 @@ def _era_from_text(text: str) -> str | None:
     return None
 
 
-def _extract_plz(location: str | None) -> str | None:
+def extract_plz(location: str | None) -> str | None:
     if not location:
         return None
     match = _PLZ_RE.search(location)
@@ -179,35 +207,51 @@ def _resolve_location_id(plz: str) -> str | None:
     return None
 
 
-def _fetch_rental_comps(plz: str, location_id: str) -> list[tuple[float, float, float | None, str | None]]:
-    """Scrapes (price, living_area_sqm, rooms, era) tuples from current
-    Kleinanzeigen "Wohnung mieten" listings in the given location, skipping
-    furnished/short-term listings (see _EXCLUDE_KEYWORDS)."""
-    url = f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+def _fetch_rental_comps(
+    plz: str, location_id: str, max_pages: int = 1
+) -> list[tuple[float, float, float | None, str | None, str]]:
+    """Scrapes (price, living_area_sqm, rooms, era, card_text) tuples from
+    current Kleinanzeigen "Wohnung mieten" listings in the given location,
+    skipping furnished/short-term listings (see _EXCLUDE_KEYWORDS).
+
+    max_pages: how many search-result pages to fetch (page 2+ uses the
+    "s-seite:N/..." URL segment, confirmed against a live page before this
+    was added — each page holds ~25 cards). Stops early if a page returns
+    no cards at all (end of real results), rather than always fetching
+    max_pages requests regardless of how many listings actually exist."""
+    comps: list[tuple[float, float, float | None, str | None, str]] = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
             page = browser.new_page(user_agent=_USER_AGENT)
-            page.goto(url, wait_until="domcontentloaded", timeout=20_000)
-            page.wait_for_timeout(1000)
-            card_texts = page.locator("article.aditem").all_inner_texts()
+            for page_num in range(1, max_pages + 1):
+                url = (
+                    f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+                    if page_num == 1
+                    else f"https://www.kleinanzeigen.de/s-seite:{page_num}/wohnung-mieten/{plz}/c203l{location_id}"
+                )
+                page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+                page.wait_for_timeout(1000)
+                card_texts = page.locator("article.aditem").all_inner_texts()
+                if not card_texts:
+                    break
+                for text in card_texts:
+                    if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
+                        continue
+                    comp = _parse_comp(text)
+                    if comp is not None:
+                        comps.append(comp)
         finally:
             browser.close()
 
-    comps = []
-    for text in card_texts:
-        if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
-            continue
-        comp = _parse_comp(text)
-        if comp is not None:
-            comps.append(comp)
     return comps
 
 
-def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None] | None:
-    """Extracts (price, area, rooms, era) from a listing card's text, e.g.
-    "...\\nAltbauwohnung...\\n89,14 m² · 3 Zi.\\n2.585 €" -> (2585.0, 89.14, 3.0, "altbau")."""
+def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None, str] | None:
+    """Extracts (price, area, rooms, era, card_text) from a listing card's
+    text, e.g. "...\\nAltbauwohnung...\\n89,14 m² · 3 Zi.\\n2.585 €" ->
+    (2585.0, 89.14, 3.0, "altbau", "...\\nAltbauwohnung...")."""
     match = _COMP_RE.search(card_text)
     if not match:
         return None
@@ -218,4 +262,4 @@ def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None]
     price = parse_price(price_str)
     if area is None or price is None or area <= 0:
         return None
-    return price, area, rooms, _era_from_text(card_text)
+    return price, area, rooms, _era_from_text(card_text), card_text

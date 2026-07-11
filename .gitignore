@@ -154,6 +154,7 @@ activemq-data/
 env/
 venv/
 ENV/
+projektas1/
 env.bak/
 venv.bak/
 
@@ -219,3 +220,9 @@ __marimo__/
 
 # DealWise local SQLite persistence (see core/db.py)
 /data/
+
+# Local research notes/docs — not part of the app, never committed
+/research/
+
+# Claude Code's own local session/permission state — not project code
+/.claude/
