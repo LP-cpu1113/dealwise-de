@@ -178,6 +178,17 @@ PRACTICAL_RENT_RANGE_BY_CITY_AND_ROOMS: dict[str, dict[int, tuple[float, float]]
 ASSUMED_INSURANCE_ANNUAL_PER_SQM = 4.0      # Wohngebäudeversicherung (building only, not tenant Hausrat), €/m²/year — research/building_insurance_cost.md
 ASSUMED_HAUSGELD_MONTHLY_PER_SQM = 3.0      # fallback only, when a listing doesn't state Hausgeld
 
+# A stated Hausgeld this many times above ASSUMED_HAUSGELD_MONTHLY_PER_SQM is
+# flagged on Object Check (see pages/2_Object_Check.py) as a risk signal, not
+# just silently netted into cash flow via HAUSGELD_LANDLORD_SHARE below — the
+# landlord-share math already prices in the recurring cost, but not the reason
+# a WEG might be charging well above typical (e.g. a larger Instandhaltungsrücklage
+# saved up in anticipation of a mandatory heating system replacement in an
+# older, poor-energy-class building — real example: a 1964 Berlin listing,
+# Energieklasse E, oil heating, Hausgeld 7.85€/m² vs. the 3.0€/m² assumption).
+HAUSGELD_HIGH_WARNING_MULTIPLIER = 1.5
+POOR_ENERGY_CLASSES = frozenset({"D", "E", "F", "G", "H"})
+
 # Rent in this app is Kaltmiete (see AVG_RENT_PER_SQM_BY_BUNDESLAND below) — the
 # tenant pays Hausgeld's Betriebskosten share back separately via Nebenkosten,
 # so only this non-recoverable share (Instandhaltungsrücklage + Verwaltungskosten)

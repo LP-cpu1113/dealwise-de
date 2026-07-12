@@ -12,7 +12,13 @@ from __future__ import annotations
 
 import streamlit as st
 
-from config.settings import GRUNDERWERBSTEUER_RATES, MAKLER_RATE
+from config.settings import (
+    ASSUMED_HAUSGELD_MONTHLY_PER_SQM,
+    GRUNDERWERBSTEUER_RATES,
+    HAUSGELD_HIGH_WARNING_MULTIPLIER,
+    MAKLER_RATE,
+    POOR_ENERGY_CLASSES,
+)
 from core.models import ListingData
 from core.object_check import check_object
 from core.plz_bundesland import bundesland_from_plz
@@ -188,6 +194,23 @@ if listing is not None:
             f"Location: {listing.location or 'Unknown'} · Source: {listing.source_site}"
             + (" (manually entered)" if listing.was_manually_entered else "")
         )
+
+        if listing.hausgeld and listing.living_area_sqm:
+            hausgeld_per_sqm = listing.hausgeld / listing.living_area_sqm
+            if hausgeld_per_sqm > ASSUMED_HAUSGELD_MONTHLY_PER_SQM * HAUSGELD_HIGH_WARNING_MULTIPLIER:
+                energy_note = (
+                    f" This may be linked to the {listing.energy_class} energy class — an older, "
+                    "inefficient building's WEG often sets aside a larger Instandhaltungsrücklage "
+                    "(maintenance reserve) in anticipation of a costly heating system replacement."
+                    if listing.energy_class in POOR_ENERGY_CLASSES
+                    else " Ask the seller/Hausverwaltung for a Hausgeld breakdown before buying."
+                )
+                st.warning(
+                    f"Hausgeld is {format_currency(hausgeld_per_sqm)}/m² — "
+                    f"{hausgeld_per_sqm / ASSUMED_HAUSGELD_MONTHLY_PER_SQM:.1f}x the "
+                    f"{format_currency(ASSUMED_HAUSGELD_MONTHLY_PER_SQM)}/m² typically assumed."
+                    + energy_note
+                )
 
         st.subheader("Purchase costs")
         with st.container(border=True):
