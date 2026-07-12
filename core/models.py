@@ -15,11 +15,30 @@ class OtherProperty(BaseModel):
     """An already-owned investment property. value/remaining_loan determine
     usable equity via Nachbeleihung; loan_payment is a monthly expense;
     rental_income is extra income (banks only recognize a
-    RENTAL_INCOME_BANK_RECOGNITION share of it)."""
+    RENTAL_INCOME_BANK_RECOGNITION share of it).
+
+    year_built/interest_rate are optional and only used for Step 5's
+    combined-portfolio Anlage V view (real AfA + real mortgage-interest
+    deduction for this property, via the same project_anlage_v() the
+    analyzed listing uses) — Step 1's own affordability math never needed
+    them. Left None, the combined view falls back to loan_payment treated
+    as pure interest (a conservative, slightly-off proxy) and no AfA for
+    this property specifically."""
     value: float = 0.0
     remaining_loan: float = 0.0
     loan_payment: float = 0.0
     rental_income: float = 0.0
+    year_built: int | None = None
+    interest_rate: float | None = None
+    # Full Hausgeld (not the landlord's net share — see
+    # HAUSGELD_LANDLORD_SHARE, applied where this is used) and the
+    # building insurance premium, both direct-entry like the analyzed
+    # listing's own listing.hausgeld — no area_sqm collected for other
+    # properties, so no per-sqm fallback estimate is possible here; left
+    # None, the combined view treats both as 0 (no deduction), not a
+    # guessed assumption.
+    hausgeld_monthly: float | None = None
+    insurance_annual: float | None = None
 
 
 class BuyingPowerInputs(BaseModel):
@@ -51,6 +70,15 @@ class BuyingPowerResult(BaseModel):
     total_available_equity: float
     tilgung_rate: float
     fixed_rate_term_years: int
+
+    # Carried forward so Step 5 (Tax Impact) can optionally show a combined
+    # portfolio Anlage V view (rental income + loan interest from properties
+    # already owned, not just the one being analyzed) alongside the default
+    # single-property view — real German Anlage V tax combines all rental
+    # objects, but until this was added, other_properties was collected in
+    # Step 1's form and used for Step 1's own affordability math, then simply
+    # discarded (a real gap found manually 2026-07-12).
+    other_properties: list[OtherProperty] = Field(default_factory=list)
 
 
 # ── Step 2: Object Check ───────────────────────────────────────────────────────

@@ -76,6 +76,7 @@ def calculate_buying_power(inputs: BuyingPowerInputs) -> BuyingPowerResult:
         total_available_equity=total_equity,
         tilgung_rate=inputs.tilgung_rate,
         fixed_rate_term_years=inputs.fixed_rate_term_years,
+        other_properties=inputs.other_properties,
     )
 
 

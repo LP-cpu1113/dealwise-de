@@ -120,6 +120,32 @@ for pid in list(st.session_state.other_property_ids):
         with prop_col2:
             st.number_input("Its monthly loan payment (€/month)", min_value=0.0, step=50.0, key=f"prop_payment_{pid}")
             st.number_input("Its monthly rental income (€/month)", min_value=0.0, step=50.0, key=f"prop_rent_{pid}")
+        st.caption(
+            "Optional, only needed for Step 5's combined portfolio tax view (real AfA + real "
+            "mortgage-interest split for this property, not an approximation):"
+        )
+        prop_col3, prop_col4 = st.columns(2)
+        with prop_col3:
+            st.number_input(
+                "Year built (0 = skip — no AfA for this property in the combined view)",
+                min_value=0, max_value=2100, step=1, key=f"prop_year_built_{pid}",
+            )
+        with prop_col4:
+            st.number_input(
+                "Its interest rate (%, 0 = skip — loan payment treated as pure interest instead)",
+                min_value=0.0, max_value=15.0, step=0.1, format="%.2f", key=f"prop_interest_rate_{pid}",
+            )
+        prop_col5, prop_col6 = st.columns(2)
+        with prop_col5:
+            st.number_input(
+                "Its Hausgeld (€/month, full amount, 0 = skip)",
+                min_value=0.0, step=10.0, key=f"prop_hausgeld_{pid}",
+            )
+        with prop_col6:
+            st.number_input(
+                "Its building insurance (€/year, 0 = skip)",
+                min_value=0.0, step=50.0, key=f"prop_insurance_{pid}",
+            )
         if st.button("Remove this property", key=f"remove_prop_{pid}"):
             st.session_state.other_property_ids.remove(pid)
             st.rerun()
@@ -160,7 +186,10 @@ _to_persist = {k: st.session_state[k] for k in _STATIC_FORM_KEYS if k in st.sess
 _to_persist["other_property_ids"] = st.session_state.other_property_ids
 _to_persist["next_property_id"] = st.session_state.next_property_id
 for _pid in st.session_state.other_property_ids:
-    for _field in ("prop_value", "prop_remaining", "prop_payment", "prop_rent"):
+    for _field in (
+        "prop_value", "prop_remaining", "prop_payment", "prop_rent",
+        "prop_year_built", "prop_interest_rate", "prop_hausgeld", "prop_insurance",
+    ):
         _key = f"{_field}_{_pid}"
         if _key in st.session_state:
             _to_persist[_key] = st.session_state[_key]
@@ -172,15 +201,21 @@ submitted = st.button("Calculate my buying power", type="primary")
 # ── Result ──────────────────────────────────────────────────────────────────
 
 if submitted:
-    other_properties = [
-        OtherProperty(
-            value=st.session_state.get(f"prop_value_{pid}", 0.0),
-            remaining_loan=st.session_state.get(f"prop_remaining_{pid}", 0.0),
-            loan_payment=st.session_state.get(f"prop_payment_{pid}", 0.0),
-            rental_income=st.session_state.get(f"prop_rent_{pid}", 0.0),
+    other_properties = []
+    for pid in st.session_state.other_property_ids:
+        raw_interest_rate_pct = st.session_state.get(f"prop_interest_rate_{pid}", 0.0)
+        other_properties.append(
+            OtherProperty(
+                value=st.session_state.get(f"prop_value_{pid}", 0.0),
+                remaining_loan=st.session_state.get(f"prop_remaining_{pid}", 0.0),
+                loan_payment=st.session_state.get(f"prop_payment_{pid}", 0.0),
+                rental_income=st.session_state.get(f"prop_rent_{pid}", 0.0),
+                year_built=st.session_state.get(f"prop_year_built_{pid}", 0) or None,
+                interest_rate=(raw_interest_rate_pct / 100) if raw_interest_rate_pct else None,
+                hausgeld_monthly=st.session_state.get(f"prop_hausgeld_{pid}", 0.0) or None,
+                insurance_annual=st.session_state.get(f"prop_insurance_{pid}", 0.0) or None,
+            )
         )
-        for pid in st.session_state.other_property_ids
-    ]
     if housing_situation == "Own it — still paying a mortgage":
         # No rental_income: you live in it, it's not rented out — but its
         # value/remaining_loan still unlock equity via Nachbeleihung exactly
