@@ -72,9 +72,13 @@ if scrape_clicked and url:
         except ScrapingFailed as e:
             st.warning(f"{e} Please enter the listing details manually below.")
 
-# ── Manual fallback form (always available, never a dead end) ────────────────
+# ── Manual entry form (always available, expanded by default — not just a
+# fallback for a failed scrape. Real user request 2026-07-12: checking a
+# listing from a site this app can't auto-scrape, e.g. ImmoScout24/
+# Immowelt, needs this discoverable up front, not hidden behind a click
+# someone might not know to make.) ────────────────────────────────────────
 
-with st.expander("Enter listing details manually", expanded=listing is None and scrape_clicked):
+with st.expander("Enter listing details manually", expanded=True):
     with st.form("manual_listing_form"):
         purchase_price = st.number_input("Purchase price (€)", min_value=0.0, step=1000.0, key="manual_purchase_price")
         living_area_sqm = st.number_input("Living area (m²)", min_value=0.0, step=1.0, key="manual_living_area_sqm")

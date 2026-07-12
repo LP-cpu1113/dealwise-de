@@ -277,13 +277,26 @@ def find_similar_deals(
     city_slug: str = "berlin",
     max_results: int = 5,
     trained: TrainedRentModel | None = None,
+    sort_by: str = "yield",
 ) -> list[DealSuggestion]:
     """Real, currently-listed properties within budget, ranked by predicted
-    gross rental yield — the deal-suggestions feature's core query.
+    gross rental yield (default) or by price descending — the deal-
+    suggestions feature's core query.
 
     budget (from Buying Power) is the primary filter, not a soft
     preference: candidates priced above it are dropped before ranking, so
     "best yield" never means "unaffordable, but great on paper."
+
+    sort_by="yield" (default) ranks by predicted gross rental yield — real
+    gap found manually 2026-07-12: gross yield (rent/price) is
+    structurally higher for smaller/cheaper units (same effect documented
+    in phase2/rent_model/model.py — small units carry a real per-sqm rent
+    premium), so with max_results this small, a high-budget user cutting
+    off at top-5-by-yield could see only cheap listings even though much
+    pricier ones were affordable and never got a chance to rank.
+    sort_by="price" instead ranks by price descending — closest to the
+    full budget first, for a user who explicitly wants to deploy the
+    whole amount rather than optimize yield alone.
 
     Tenant-occupied ("vermietet") listings are dropped entirely, not just
     flagged — the rent model predicts a market-rate, new-tenancy rent, but
@@ -325,5 +338,8 @@ def find_similar_deals(
             gross_yield=predicted_rent_monthly * 12 / candidate.price,
         ))
 
-    suggestions.sort(key=lambda s: -s.gross_yield)
+    if sort_by == "price":
+        suggestions.sort(key=lambda s: -s.candidate.price)
+    else:
+        suggestions.sort(key=lambda s: -s.gross_yield)
     return suggestions[:max_results]

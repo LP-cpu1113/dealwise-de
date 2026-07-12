@@ -38,10 +38,21 @@ if buying_power is None:
 
 st.metric("Your budget (max safe purchase price)", format_currency(buying_power.max_safe_price))
 city_slug = st.selectbox("City", options=["berlin"], help="Only Berlin is covered so far.")
+sort_choice = st.radio(
+    "Rank results by",
+    ["Best yield", "Closest to my budget"],
+    help="Best yield ranks by predicted rent/price — real gap found manually 2026-07-12: this "
+    "structurally favors small/cheap units (they carry a real per-sqm rent premium), so a "
+    "high-budget search can end up showing only cheap listings. Closest to my budget instead "
+    "ranks by price descending, for deploying the full amount rather than optimizing yield alone.",
+)
+sort_by = "price" if sort_choice == "Closest to my budget" else "yield"
 
 if st.button("Find real listings within budget", type="primary"):
     with st.spinner("Searching immobilien.de and Quoka.de for what's actually on the market right now..."):
-        suggestions = find_similar_deals(budget=buying_power.max_safe_price, city_slug=city_slug, max_results=5)
+        suggestions = find_similar_deals(
+            budget=buying_power.max_safe_price, city_slug=city_slug, max_results=5, sort_by=sort_by
+        )
     st.session_state["_deal_suggestions_results"] = suggestions
 
 suggestions = st.session_state.get("_deal_suggestions_results")
