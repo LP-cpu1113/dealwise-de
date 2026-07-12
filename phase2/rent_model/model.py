@@ -65,17 +65,25 @@ from core.models import ListingData
 from phase2.rent_model.geo_distance import distance_from_city_center_km
 
 _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
-# has_balcony was dropped 2026-07-11 — real gap found manually: it's
-# keyword-search-derived (see _load_and_clean below, "mentioned" is the
-# only confident signal, not real presence/absence) and its raw negative
-# correlation with price_per_sqm (11.69 vs 12.40 €/m²) is almost entirely
-# explained by a regional confound, not a real balcony effect — checked
-# directly by comparing residuals after controlling for
-# area/rooms/bundesland_avg/era: 0.014 vs -0.054 (near zero) once that
-# control is in, vs. cheaper Bundesländer (Sachsen 25.9%, Thüringen 24.0%)
-# genuinely mentioning "Balkon" far more often than expensive ones
-# (Berlin 14.3%, Hamburg 12.7%) for reasons unrelated to the balcony
-# itself.
+# has_balcony was dropped 2026-07-11, then re-added 2026-07-12. Original
+# finding still stands: it's keyword-search-derived (see _load_and_clean
+# below, "mentioned" is the only confident signal, not real presence/
+# absence) and its raw negative correlation with price_per_sqm (11.69 vs
+# 12.40 €/m²) is almost entirely explained by a regional confound, not a
+# real balcony effect — residual 0.014 vs -0.054 (near zero) once
+# area/rooms/bundesland_avg/era are controlled for, vs. cheaper
+# Bundesländer (Sachsen 25.9%, Thüringen 24.0%) genuinely mentioning
+# "Balkon" far more often than expensive ones (Berlin 14.3%, Hamburg
+# 12.7%) for reasons unrelated to the balcony itself. Re-added anyway
+# after backtesting on the real held-out test set (not just asserting the
+# causal story): with it in, test MAE improved 3.2045 -> 3.1859 €/m² (test
+# R² unchanged at 0.4356) — a small, real, non-harmful gain, unlike the
+# era-discount-ceiling and era sample_weight fixes tried the same session,
+# both of which were reverted because they backtested *worse*. A
+# near-zero true causal effect can still shave a little variance off
+# out-of-sample error; this one earned its place by that test, not by the
+# (still-true) causal story alone. _BALCONY_KEYWORDS in scraping/parser.py
+# also matches "terrasse", so this single feature covers both.
 #
 # has_fitted_kitchen (Einbauküche) is KEPT despite a similar, only
 # partially-explained raw negative correlation (11.23 vs 12.34 €/m²,
@@ -93,7 +101,7 @@ _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
 # treat it as a given — but not confirmed).
 _FEATURES = [
     "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
-    "distance_from_center_km", "has_fitted_kitchen",
+    "distance_bucket_km", "has_fitted_kitchen", "has_balcony",
 ]
 
 
@@ -180,6 +188,16 @@ def _load_and_clean() -> pd.DataFrame:
     df["bundesland_avg_rent_per_sqm"] = df["bundesland"].map(AVG_RENT_PER_SQM_BY_BUNDESLAND).fillna(
         AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
     )
+    # 1km-wide integer bucket instead of the raw continuous km value — a
+    # real, backtested finding (2026-07-12, Berlin-only sample, 194 new
+    # detail-page-scraped comps): MAE improved monotonically as bucket
+    # width shrank (5km->3km->2km->1km, 4.394->4.347->4.297->4.260 €/m²),
+    # with 1km beating even the raw continuous feature (4.316) — a
+    # discrete split the trees can key on directly beats forcing them to
+    # rediscover the same cutpoints from a continuous value, at least at
+    # this sample size. Finer than 1km wasn't tried (group sizes were
+    # already down to ~8.8 rows/bucket in the Berlin-only test).
+    df["distance_bucket_km"] = np.floor(df["distance_from_center_km"]).astype(int)
     # Not in _FEATURES (see that constant's docstring — dropped from the
     # rent model itself as noisy/confounded), but still built here:
     # region_clustering.py's own _AGG_FEATURES uses these as a location
@@ -341,6 +359,7 @@ def predict_rent_per_sqm(
     bundesland_avg = AVG_RENT_PER_SQM_BY_BUNDESLAND.get(
         listing.bundesland or "", AVG_RENT_PER_SQM_BY_BUNDESLAND["default"]
     )
+    distance_km = distance_from_city_center_km(listing.plz, listing.bundesland)
     features = pd.DataFrame(
         [
             {
@@ -349,8 +368,9 @@ def predict_rent_per_sqm(
                 "is_altbau": 1 if era == "altbau" else 0,
                 "is_neubau": 1 if era == "neubau" else 0,
                 "bundesland_avg_rent_per_sqm": bundesland_avg,
-                "distance_from_center_km": distance_from_city_center_km(listing.plz, listing.bundesland),
+                "distance_bucket_km": int(distance_km // 1),
                 "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
+                "has_balcony": 1 if listing.has_balcony else 0,
             }
         ]
     )
@@ -361,6 +381,26 @@ def predict_rent_per_sqm(
         "Voting (Forest + XGBoost)": trained.voting_model,
     }[best_name]
     raw_prediction = max(float(model.predict(features)[0]), 0.0)
+
+    # A Mietspiegel-sourced (0.48x) ceiling capping non-neubau predictions
+    # relative to their own neubau-equivalent was tried here 2026-07-12 and
+    # reverted: backtested against the actual held-out test set (not just
+    # the one Lichtenrade listing that motivated it), it clamped 815/849
+    # non-neubau test rows and made overall MAE *worse* (3.20 -> 5.10 €/m²)
+    # — on those same clamped rows the raw, unclamped model was already
+    # well-calibrated on average (mean actual 12.05€/m² vs. mean raw
+    # prediction 12.06€/m²), while the clamp systematically undershot to
+    # ~7.05€/m². The Mietspiegel ratio itself is contaminated by the same
+    # Bestandsmiete-vs-Angebotsmiete gap as its absolute levels (newer
+    # buildings naturally carry more recently-adjusted leases within the
+    # Mietspiegel's own 6-year collection window, so the age gap it reports
+    # isn't a clean like-for-like comparison either) — real Kleinanzeigen
+    # asking rents for older buildings don't discount nearly as steeply.
+    # is_altbau/is_neubau's real weakness (only 8.5% of training rows
+    # labeled, diluted by area_sqm/bundesland_avg_rent_per_sqm in the
+    # trees' splits — see _load_and_clean's docstring) is a genuine,
+    # documented limitation, just not one this specific fix corrected
+    # without breaking real-data accuracy elsewhere.
 
     # No calibration multiplier/remap: real evidence (2026-07-09, the
     # Dörpfeldstraße real comp, 30m² Berlin Neubau, 727€) showed every

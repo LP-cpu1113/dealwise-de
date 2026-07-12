@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from dataclasses import dataclass
 
 import httpx
 from playwright.sync_api import sync_playwright
@@ -54,6 +55,26 @@ _EXCLUDE_KEYWORDS = (
     "untermiete", "zwischenmiete", "befristet",
     "vermietet", "bereits vermietet",
     "wbs", "wohnberechtigungsschein", "sozialwohnung", "gefördert", "förderung",
+    # "Gesuch" (tenant-side wanted ad) and swap/exchange cards were being
+    # scraped and median'd in alongside real landlord offers — a real bug
+    # found manually 2026-07-12 (Lichtenrade, PLZ 12309): of 5 "comps" that
+    # passed the size/room filter, 2 were swap posts (not a market price at
+    # all, a barter) and 3 were wanted-ad posts stating a prospective
+    # tenant's own budget, two of which said outright "Jobcenter würde die
+    # Miete übernehmen" (a Jobcenter Kosten-der-Unterkunft cap, not a market
+    # rent) — median of that contaminated set was 504€ for a real unit worth
+    # far more. Both "Gesuch" (Kleinanzeigen's own literal category tag on
+    # every such card, not buried in free text) and "Tauschwohnung" are
+    # structural matches; "wohnungsswap" and "wir suchen" cover the same two
+    # categories phrased without the formal tag, found in the same session
+    # once the first two keywords were added and a couple of contaminated
+    # cards still slipped through.
+    "gesuch", "tauschwohnung", "wohnungsswap", "wir suchen",
+    # "wg-zimmer" (hyphenated) missed a real card titled "...(WG)..." — a
+    # single room in a shared flat, not comparable to a whole apartment
+    # (very different €/m² dynamics: shared kitchen/bath, per-room not
+    # per-unit pricing). Same session, same PLZ 12309 search.
+    "(wg)",
 )
 
 # Old (pre-war) vs. new construction rent very differently. Rental listing
@@ -263,3 +284,196 @@ def _parse_comp(card_text: str) -> tuple[float, float, float | None, str | None,
     if area is None or price is None or area <= 0:
         return None
     return price, area, rooms, _era_from_text(card_text), card_text
+
+
+# ── Detail-page comp collection (checktags, costs, renovation/energy/year) ──
+#
+# fetch_raw_comps/_fetch_rental_comps above only ever reads the SEARCH
+# RESULT CARD text (article.aditem) — cheap (~25 listings/request) but
+# card text only has price/area/rooms and a short description snippet.
+# Session 2026-07-12: manually inspected real Kleinanzeigen "Wohnung
+# mieten" detail pages and found a second structured block, #viewad
+# -configuration > ul.checktaglist > li.checktag, that a listing's own
+# search card never carries — a much more reliable source (self-reported
+# checkbox, not keyword-search over free text) for Altbau/Neubau/Balkon/
+# Einbauküche/Aufzug, plus two genuinely new signals (Garten/-mitnutzung,
+# Garage/Stellplatz) that free-text keyword search couldn't get before at
+# all. #viewad-details itself also carries Nebenkosten/Heizkosten/
+# Warmmiete on most listings (confirmed: 13/15 in one real sample) —
+# real, distinct euro amounts on real listings, not always present but
+# not "sviestas sviestuotas" either.
+#
+# Real (year_built), Energieklasse: still confirmed absent even from full
+# free-text descriptions in the vast majority of listings (verified
+# 2026-07-12 against real samples) — has_energy_info/year_built_mentioned
+# below are therefore best-effort "was something like this mentioned"
+# flags (~7-27% coverage in samples checked), not reliable value
+# extraction, unlike the checktag-based fields above.
+#
+# fetch_detailed_comps visits each listing's own detail page (not just the
+# card) to get this — ~1 request per listing instead of ~1 per 25, so it
+# is deliberately NOT used by find_comparable_rent_per_sqm's live,
+# user-facing single-property lookup (that stays on the cheap card-only
+# path). Only for phase2/rent_model's training data collection, called
+# with a generous delay_seconds between detail-page requests and, per an
+# explicit user decision 2026-07-12, scoped to Berlin/Brandenburg
+# postal codes only for now — not the full 50-city list used elsewhere in
+# this app.
+_CHECKTAG_SELECTOR = "#viewad-configuration li.checktag"
+_DETAIL_KV_SELECTOR = "#viewad-details .addetailslist--detail"
+_DESCRIPTION_SELECTOR = "#viewad-description-text"
+_TITLE_SELECTOR = "#viewad-title"
+
+_RENOVATION_KEYWORDS = ("renoviert", "saniert", "kernsaniert")
+_ENERGY_INFO_KEYWORDS = ("energieausweis", "energieeffizienz", "energieklasse", "kwh")
+# Anchored to a construction-specific word, not a bare year — a bare
+# \d{4} search over free text mostly matches "Verfügbar ab 01.08.2026"
+# (move-in date) or a Neubau's "Fertigstellung 2026" (completion date),
+# not Baujahr (real gap found manually 2026-07-12: 6/15 listings had SOME
+# 4-digit number in text, but only 1/15 was a genuine construction year —
+# "Baujahr laut Energieausweis: 2016").
+_YEAR_MENTION_RE = re.compile(
+    r"(?:baujahr|erbaut|errichtet)\D{0,15}((?:18|19|20)\d{2})", re.IGNORECASE
+)
+
+
+@dataclass
+class DetailedComp:
+    price: float
+    area_sqm: float
+    rooms: float | None
+    is_altbau: bool
+    is_neubau: bool
+    has_balcony: bool
+    has_fitted_kitchen: bool
+    has_elevator: bool
+    has_garden: bool
+    has_parking: bool
+    is_moebliert: bool
+    nebenkosten_monthly: float | None
+    heizkosten_monthly: float | None
+    warmmiete_monthly: float | None
+    has_recent_renovation: bool
+    has_energy_info: bool
+    year_built_mentioned: int | None
+    card_text: str
+    detail_url: str
+
+
+def _parse_detail_page_tags(page) -> dict[str, bool]:
+    tags = {t.strip().lower() for t in page.locator(_CHECKTAG_SELECTOR).all_inner_texts()}
+    return {
+        "is_altbau": "altbau" in tags,
+        "is_neubau": "neubau" in tags,
+        "has_balcony": "balkon" in tags or "terrasse" in tags,
+        "has_fitted_kitchen": "einbauküche" in tags,
+        "has_elevator": "aufzug" in tags,
+        "has_garden": "garten/-mitnutzung" in tags,
+        "has_parking": "garage/stellplatz" in tags,
+        "is_moebliert": "möbliert/teilmöbliert" in tags,
+    }
+
+
+def _parse_detail_page_costs(page) -> dict[str, float | None]:
+    values: dict[str, str] = {}
+    for item in page.locator(_DETAIL_KV_SELECTOR).all_inner_texts():
+        parts = item.split("\n")
+        if len(parts) >= 2:
+            values[parts[0].strip()] = parts[1].strip()
+    return {
+        "nebenkosten_monthly": parse_price(values["Nebenkosten"]) if "Nebenkosten" in values else None,
+        "heizkosten_monthly": parse_price(values["Heizkosten"]) if "Heizkosten" in values else None,
+        "warmmiete_monthly": parse_price(values["Warmmiete"]) if "Warmmiete" in values else None,
+    }
+
+
+def _parse_detail_page_text_signals(page) -> dict[str, bool | int | None]:
+    title = page.locator(_TITLE_SELECTOR).inner_text() if page.locator(_TITLE_SELECTOR).count() else ""
+    desc = page.locator(_DESCRIPTION_SELECTOR).inner_text() if page.locator(_DESCRIPTION_SELECTOR).count() else ""
+    full_text = f"{title} {desc}"
+    low = full_text.lower()
+    year_match = _YEAR_MENTION_RE.search(full_text)
+    return {
+        "has_recent_renovation": any(kw in low for kw in _RENOVATION_KEYWORDS),
+        "has_energy_info": any(kw in low for kw in _ENERGY_INFO_KEYWORDS),
+        "year_built_mentioned": int(year_match.group(1)) if year_match else None,
+    }
+
+
+def fetch_detailed_comps(
+    plz: str, max_pages: int = 1, delay_seconds: float = 2.0
+) -> list[DetailedComp] | None:
+    """Like fetch_raw_comps, but visits each listing's own detail page for
+    checktag/cost/renovation/energy/year signals a search-result card never
+    carries (see module comment above this function's block). Much slower
+    (~1 request per listing, not per page) — for phase2/rent_model's
+    training data collection only, not the live single-property lookup.
+
+    delay_seconds: wait between each detail-page request (deliberately
+    generous, not just the 1s used for search-result pages — this hits the
+    same site far more often per run) — a real user decision 2026-07-12
+    after this same site got mistakenly suspected of blocking us earlier
+    in the same session (it wasn't; a scraper filter bug was)."""
+    location_id = _resolve_location_id(plz)
+    if location_id is None:
+        return None
+
+    results: list[DetailedComp] = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(user_agent=_USER_AGENT)
+                for page_num in range(1, max_pages + 1):
+                    url = (
+                        f"https://www.kleinanzeigen.de/s-wohnung-mieten/{plz}/c203l{location_id}"
+                        if page_num == 1
+                        else f"https://www.kleinanzeigen.de/s-seite:{page_num}/wohnung-mieten/{plz}/c203l{location_id}"
+                    )
+                    page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+                    page.wait_for_timeout(1000)
+                    cards = page.locator("article.aditem")
+                    count = cards.count()
+                    if count == 0:
+                        break
+                    card_data = []
+                    for i in range(count):
+                        card = cards.nth(i)
+                        text = card.inner_text()
+                        if any(keyword in text.lower() for keyword in _EXCLUDE_KEYWORDS):
+                            continue
+                        href = card.locator("a.ellipsis").first.get_attribute("href")
+                        if href:
+                            card_data.append((text, href))
+
+                    for text, href in card_data:
+                        comp = _parse_comp(text)
+                        if comp is None:
+                            continue
+                        price, area, rooms, _era, card_text = comp
+                        page.goto("https://www.kleinanzeigen.de" + href, wait_until="domcontentloaded", timeout=15_000)
+                        page.wait_for_timeout(int(delay_seconds * 1000))
+                        tags = _parse_detail_page_tags(page)
+                        costs = _parse_detail_page_costs(page)
+                        text_signals = _parse_detail_page_text_signals(page)
+                        results.append(
+                            DetailedComp(
+                                price=price,
+                                area_sqm=area,
+                                rooms=rooms,
+                                card_text=card_text,
+                                detail_url=href,
+                                **tags,
+                                **costs,
+                                **text_signals,
+                            )
+                        )
+                    # go back to the search results page before the next page_num iteration
+                    page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+                    page.wait_for_timeout(1000)
+            finally:
+                browser.close()
+    except Exception:
+        return results if results else None
+
+    return results
