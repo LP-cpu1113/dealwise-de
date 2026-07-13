@@ -98,15 +98,22 @@ class ListingData(BaseModel):
     listed_rent: float | None = None
     hausgeld: float | None = None
 
-    # Kleinanzeigen has no structured field for these — confirmed by direct
-    # inspection of a live listing's #viewad-details (only Wohnfläche,
-    # Zimmer, Schlafzimmer, Badezimmer, Etage, Wohnungstyp, Baujahr,
-    # Hausgeld, Provision are structured). Best-effort keyword search over
-    # the free-text description instead (see scraping/parser.py) — None
-    # means "not mentioned", not "confirmed absent".
+    # #viewad-details (Wohnfläche, Zimmer, Schlafzimmer, Badezimmer, Etage,
+    # Wohnungstyp, Baujahr, Hausgeld, Provision) has no structured field for
+    # these amenities — best-effort keyword search over the free-text
+    # description for a KAUFEN target listing instead (see
+    # scraping/parser.py) — None means "not mentioned", not "confirmed
+    # absent". Kleinanzeigen RENTAL listings (the rent model's training
+    # source) DO have a separate structured checkbox block for these
+    # (#viewad-configuration — see scraping/rent_comps.py's
+    # fetch_detailed_comps, found 2026-07-12), just not this app's own
+    # KAUFEN scraper for the property actually being evaluated.
     has_fitted_kitchen: bool | None = None   # Einbauküche — worth ~50-120€/month in rent (praxiswissen-immobilien.de)
     has_balcony: bool | None = None           # Balkon/Terrasse — worth ~50-90€/month in rent
     has_elevator: bool | None = None          # Aufzug/Fahrstuhl
+    has_garden: bool | None = None            # Garten/-mitnutzung — added to the rent model's _FEATURES 2026-07-13, backtested real gain (MAE 3.4380->3.4025 combined with the other three new booleans, full 5015-row dataset)
+    has_parking: bool | None = None           # Garage/Stellplatz — same backtest as has_garden
+    has_recent_renovation: bool | None = None  # keyword "renoviert/saniert/kernsaniert" — same backtest as has_garden
     is_provisionsfrei: bool | None = None     # no buyer-side Makler fee — real example found a listing with a "keine Provision, courtagefrei" field where our default MAKLER_RATE would have overstated purchase costs by ~6.400€
 
     was_manually_entered: bool = False

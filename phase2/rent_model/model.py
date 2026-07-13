@@ -99,9 +99,27 @@ _DATA_PATH = Path(__file__).parent / "data" / "training_data.csv"
 # far (possibly an ad-writing-style effect — cheaper/mid-market listings
 # explicitly advertise it as a selling point more than premium ones that
 # treat it as a given — but not confirmed).
+# has_elevator/has_garden/has_parking/has_recent_renovation added
+# 2026-07-13: backed by scraping/rent_comps.py's fetch_detailed_comps
+# (#viewad-configuration checktags — see that module — far more reliable
+# than the old free-text keyword search for the same signals). Real
+# backtest before adding, not just intuition: on the full 5015-row cleaned
+# dataset, each alone gave a small but consistently POSITIVE (never
+# negative) MAE change, and all four together beat every individual one
+# (MAE 3.4380 -> 3.4025, R² 0.4997 -> 0.5096) — unlike an earlier 141-row
+# Berlin-only test of the same features, which was too small to trust
+# (mixed/negative results there, real gap: not enough statistical power).
+# nebenkosten_monthly was tested alongside these and NOT added: it helped
+# in backtesting (which used each comp's own real value), but there's no
+# equivalent real value available for the listing actually being
+# evaluated at predict_rent_per_sqm() time (ListingData has no such
+# field) — falling back to the training set's median for every single
+# prediction would repeat the same train/predict mismatch already found
+# and reverted for is_altbau/is_neubau's Mietspiegel-ceiling experiment.
 _FEATURES = [
     "area_sqm", "rooms", "is_altbau", "is_neubau", "bundesland_avg_rent_per_sqm",
     "distance_bucket_km", "has_fitted_kitchen", "has_balcony",
+    "has_elevator", "has_garden", "has_parking", "has_recent_renovation",
 ]
 
 
@@ -206,6 +224,18 @@ def _load_and_clean() -> pd.DataFrame:
     # 0, not confirmed absent — see the docstring this comment replaced.
     df["has_balcony"] = (df["has_balcony"] == True).astype(int)  # noqa: E712
     df["has_fitted_kitchen"] = (df["has_fitted_kitchen"] == True).astype(int)  # noqa: E712
+    # has_elevator/has_garden/has_parking/has_recent_renovation — see
+    # _FEATURES' own docstring for the backtest that justified adding
+    # these. nebenkosten_monthly was tried too (real correlation with
+    # area_sqm found, r=0.476, p<0.0001, n=481) but a derived
+    # nebenkosten_estimated = 2.64*area_sqm + 30.08 feature made the model
+    # very slightly *worse* (MAE 3.4047 -> 3.4064) — it's collinear with
+    # area_sqm, which the model already has directly, so it added no real
+    # signal, just redundancy. Not included.
+    df["has_elevator"] = (df["has_elevator"] == True).astype(int)  # noqa: E712
+    df["has_garden"] = (df["has_garden"] == True).astype(int)  # noqa: E712
+    df["has_parking"] = (df["has_parking"] == True).astype(int)  # noqa: E712
+    df["has_recent_renovation"] = (df["has_recent_renovation"] == True).astype(int)  # noqa: E712
     # Sanity bounds on the RAW features themselves, not just the derived
     # price_per_sqm below -- found real parsing garbage (area_sqm up to
     # 12,345 m², rooms up to 1,234, one row with area_sqm == rooms == 1234,
@@ -371,6 +401,10 @@ def predict_rent_per_sqm(
                 "distance_bucket_km": int(distance_km // 1),
                 "has_fitted_kitchen": 1 if listing.has_fitted_kitchen else 0,
                 "has_balcony": 1 if listing.has_balcony else 0,
+                "has_elevator": 1 if listing.has_elevator else 0,
+                "has_garden": 1 if listing.has_garden else 0,
+                "has_parking": 1 if listing.has_parking else 0,
+                "has_recent_renovation": 1 if listing.has_recent_renovation else 0,
             }
         ]
     )
